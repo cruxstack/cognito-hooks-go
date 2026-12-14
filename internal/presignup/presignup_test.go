@@ -1,12 +1,16 @@
 package presignup
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
+	"log/slog"
 	"strings"
 	"testing"
 
+	"github.com/cruxstack/cognito-hooks-go/internal/disposable"
+	"github.com/cruxstack/cognito-hooks-go/internal/logging"
 	"github.com/cruxstack/cognito-hooks-go/internal/policy"
 	"github.com/cruxstack/cognito-hooks-go/internal/verify"
 )
@@ -113,7 +117,7 @@ func TestDecide(t *testing.T) {
 	}
 	for name, tt := range tests {
 		t.Run(name, func(t *testing.T) {
-			d, err := Decide(context.Background(), compile(t, tt.policy), NewPolicyInput(event(TriggerSignUp, "a@example.com"), nil))
+			d, err := Decide(context.Background(), compile(t, tt.policy), NewPolicyInput(event(TriggerSignUp, "a@example.com"), nil, nil))
 			if tt.want == "" {
 				if err == nil {
 					t.Fatalf("Decide() = %+v, want an error", d)
@@ -131,7 +135,7 @@ func TestDecide(t *testing.T) {
 }
 
 func TestDecide_V0ResultError(t *testing.T) {
-	_, err := Decide(context.Background(), compile(t, `result := {"action": "deny"}`), NewPolicyInput(event(TriggerSignUp, "a@example.com"), nil))
+	_, err := Decide(context.Background(), compile(t, `result := {"action": "deny"}`), NewPolicyInput(event(TriggerSignUp, "a@example.com"), nil, nil))
 	if err == nil || !strings.Contains(err.Error(), "upgrading-to-v1") {
 		t.Errorf("err = %v, want a pointer to the upgrade guide", err)
 	}
@@ -197,17 +201,104 @@ func inputOf(t *testing.T, h *Hook, e *Event) map[string]any {
 }
 
 func TestHandle_PolicyInput(t *testing.T) {
-	h, _ := New(Config{Policy: compile(t, echo)})
 	e := event(TriggerSignUp, "a@example.com")
 	e.Request.ValidationData = map[string]string{"captcha": "token"}
-
-	in := inputOf(t, h, e)
-	got, _ := json.Marshal(in)
 	want := `{"callerContext":{"awsSdkVersion":"","clientId":"web"},"clientMetadata":{},"region":"us-east-1",` +
 		`"trigger":"PreSignUp_SignUp","userAttributes":{"email":"a@example.com"},"userName":"user-1",` +
 		`"userPoolId":"us-east-1_EXAMPLE","validationData":{"captcha":"token"}}`
-	if string(got) != want {
-		t.Errorf("input =\n  %s\nwant\n  %s", got, want)
+
+	// the disposable email domain list only adds emailDomain
+	for name, domains := range map[string]*disposable.List{"without domains": nil, "with domains": newDomains(t)} {
+		t.Run(name, func(t *testing.T) {
+			h, _ := New(Config{Policy: compile(t, echo), Domains: domains})
+			in := inputOf(t, h, e)
+			if _, ok := in["emailDomain"]; ok != (domains != nil) {
+				t.Errorf("input has emailDomain = %v", ok)
+			}
+			delete(in, "emailDomain")
+			if got, _ := json.Marshal(in); string(got) != want {
+				t.Errorf("input =\n  %s\nwant\n  %s", got, want)
+			}
+		})
+	}
+}
+
+// newDomains returns the built-in disposable email domains and
+// temp.example.org.
+func newDomains(t *testing.T) *disposable.List {
+	t.Helper()
+	l, err := disposable.New(context.Background(), disposable.Config{
+		Custom: []disposable.Loader{disposable.Domains{"temp.example.org"}},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	return l
+}
+
+func TestHandle_EmailDomain(t *testing.T) {
+	h, _ := New(Config{Policy: compile(t, echo), Domains: newDomains(t)})
+	emailDomain := func(trigger, email string) string {
+		t.Helper()
+		in := inputOf(t, h, event(trigger, email))
+		v, ok := in["emailDomain"]
+		if !ok {
+			return ""
+		}
+		b, _ := json.Marshal(v)
+		return string(b)
+	}
+
+	for _, trigger := range Triggers {
+		got := emailDomain(trigger, "Emma@Mail.Mailinator.COM")
+		if want := `{"disposable":true,"domain":"mail.mailinator.com","match":"mailinator.com","source":"builtin"}`; got != want {
+			t.Errorf("%s: emailDomain = %s, want %s", trigger, got, want)
+		}
+	}
+	for email, want := range map[string]string{
+		"emma@temp.example.org": `{"disposable":true,"domain":"temp.example.org","match":"temp.example.org","source":"custom"}`,
+		"emma@example.com":      `{"disposable":false,"domain":"example.com"}`,
+		"":                      "",
+		"not an address":        "",
+		"emma@":                 "",
+		"emma@[192.0.2.1]":      "",
+	} {
+		if got := emailDomain(TriggerSignUp, email); got != want {
+			t.Errorf("%q: emailDomain = %s, want %s", email, got, want)
+		}
+	}
+}
+
+func TestHandle_LogsEmailDomain(t *testing.T) {
+	var logs bytes.Buffer
+	prev := slog.Default()
+	slog.SetDefault(slog.New(logging.NewJSONHandler(&logs, slog.LevelDebug)))
+	t.Cleanup(func() { slog.SetDefault(prev) })
+
+	h, _ := New(Config{Policy: compile(t, `result := {"actions": ["signup.allow"]}`), Domains: newDomains(t)})
+	for email, want := range map[string][]string{
+		"emma@mailinator.com": {`"email":"e***@mailinator.com"`, `"email_domain_disposable":true`, `"email_domain_source":"builtin"`},
+		"emma@example.com":    {`"email":"e***@example.com"`, `"email_domain_disposable":false`},
+		"":                    {`"email":""`},
+	} {
+		logs.Reset()
+		if err := h.Handle(context.Background(), event(TriggerSignUp, email)); err != nil {
+			t.Fatal(err)
+		}
+		for _, w := range want {
+			if !strings.Contains(logs.String(), w) {
+				t.Errorf("%q: logs = %s, want %s", email, logs.String(), w)
+			}
+		}
+		if email != "" && strings.Contains(logs.String(), email) {
+			t.Errorf("%q: logs = %s, want the address masked", email, logs.String())
+		}
+		if strings.Contains(logs.String(), "email_domain_source") != strings.Contains(email, "mailinator") {
+			t.Errorf("%q: logs = %s, want a source only for a match", email, logs.String())
+		}
+		if email == "" && strings.Contains(logs.String(), "email_domain_disposable") {
+			t.Errorf("logs = %s, want no email_domain_disposable without an address", logs.String())
+		}
 	}
 }
 

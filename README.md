@@ -26,6 +26,9 @@ One binary serves every hook; each function enables the hooks it handles.
   app client, trigger, user attribute, or client metadata. Policies return
   named actions (`signup.allow`, `password.skip`, ...), so hooks can gain
   actions without breaking existing policies.
+- **Disposable email detection.** PreSignUp policies are told whether an
+  address is at a disposable email service, from a built-in list of about
+  11,000 domains that you can extend. It's offline and always on.
 - **Email verification** with the SendGrid Email Address Validation API:
   deny undeliverable and disposable addresses, with an allowlist of trusted
   domains.

@@ -31,12 +31,13 @@ build: ## build the lambda binary (dist/bootstrap); GOARCH=arm64 by default
 	GOOS=linux GOARCH=$(GOARCH) CGO_ENABLED=0 go build -trimpath -tags lambda.norpc -ldflags "$(LDFLAGS)" -o $(DIST)/bootstrap .
 
 .PHONY: package
-package: build ## zip the binary with PRESIGNUP_POLICY, POSTCONFIRMATION_POLICY, and/or PREAUTHENTICATION_POLICY into dist/lambda.zip
-	@test -n "$(PRESIGNUP_POLICY)$(POSTCONFIRMATION_POLICY)$(PREAUTHENTICATION_POLICY)" || (echo "usage: make package [PRESIGNUP_POLICY=path.rego] [POSTCONFIRMATION_POLICY=path.rego] [PREAUTHENTICATION_POLICY=path.rego]"; exit 1)
+package: build ## zip the binary with PRESIGNUP_POLICY, POSTCONFIRMATION_POLICY, and/or PREAUTHENTICATION_POLICY, and DISPOSABLE_EMAIL_DOMAINS, into dist/lambda.zip
+	@test -n "$(PRESIGNUP_POLICY)$(POSTCONFIRMATION_POLICY)$(PREAUTHENTICATION_POLICY)" || (echo "usage: make package [PRESIGNUP_POLICY=path.rego] [POSTCONFIRMATION_POLICY=path.rego] [PREAUTHENTICATION_POLICY=path.rego] [DISPOSABLE_EMAIL_DOMAINS=path.txt]"; exit 1)
 	$(if $(PRESIGNUP_POLICY),cp $(PRESIGNUP_POLICY) $(DIST)/presignup.rego)
 	$(if $(POSTCONFIRMATION_POLICY),cp $(POSTCONFIRMATION_POLICY) $(DIST)/postconfirmation.rego)
 	$(if $(PREAUTHENTICATION_POLICY),cp $(PREAUTHENTICATION_POLICY) $(DIST)/preauthentication.rego)
-	cd $(DIST) && rm -f lambda.zip && zip -q lambda.zip bootstrap $(if $(PRESIGNUP_POLICY),presignup.rego) $(if $(POSTCONFIRMATION_POLICY),postconfirmation.rego) $(if $(PREAUTHENTICATION_POLICY),preauthentication.rego)
+	$(if $(DISPOSABLE_EMAIL_DOMAINS),cp $(DISPOSABLE_EMAIL_DOMAINS) $(DIST)/disposable-email-domains.txt)
+	cd $(DIST) && rm -f lambda.zip && zip -q lambda.zip bootstrap $(if $(PRESIGNUP_POLICY),presignup.rego) $(if $(POSTCONFIRMATION_POLICY),postconfirmation.rego) $(if $(PREAUTHENTICATION_POLICY),preauthentication.rego) $(if $(DISPOSABLE_EMAIL_DOMAINS),disposable-email-domains.txt)
 	@echo "$(DIST)/lambda.zip"
 
 .PHONY: clean

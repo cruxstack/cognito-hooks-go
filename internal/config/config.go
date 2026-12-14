@@ -16,6 +16,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/cruxstack/cognito-hooks-go/internal/disposable"
 	"github.com/cruxstack/cognito-hooks-go/internal/presignup"
 	"github.com/cruxstack/cognito-hooks-go/internal/sendgrid"
 )
@@ -24,11 +25,12 @@ import (
 type Config struct {
 	LogLevel slog.Level
 
-	PreSignUp         PreSignUp
-	PostConfirmation  PostConfirmation
-	PreAuthentication PreAuthentication
-	EmailVerification EmailVerification
-	SendGrid          SendGrid
+	PreSignUp              PreSignUp
+	PostConfirmation       PostConfirmation
+	PreAuthentication      PreAuthentication
+	EmailVerification      EmailVerification
+	DisposableEmailDomains DisposableEmailDomains
+	SendGrid               SendGrid
 }
 
 // PreSignUp configures the PreSignUp hook.
@@ -76,6 +78,17 @@ type EmailVerification struct {
 	// Allowlist holds domains that are treated as valid without calling
 	// SendGrid.
 	Allowlist []string
+}
+
+// DisposableEmailDomains extends the PreSignUp hook's built-in list of
+// disposable email domains.
+type DisposableEmailDomains struct {
+	// Domains are added to the list.
+	Domains []string
+	// Path is optional: a file of domains to add, one per line.
+	Path string
+	// Exclude holds domains that are never disposable.
+	Exclude []string
 }
 
 // SendGrid holds the SendGrid API settings.
@@ -138,6 +151,11 @@ func Load(lookup func(string) (string, bool)) (*Config, error) {
 			Triggers:  r.list("APP_EMAIL_VERIFICATION_FOR_TRIGGER_SOURCES", []string{presignup.TriggerSignUp}),
 			Allowlist: lower(r.list("APP_EMAIL_VERIFICATION_ALLOWLIST", nil)),
 		},
+		DisposableEmailDomains: DisposableEmailDomains{
+			Domains: r.list("APP_DISPOSABLE_EMAIL_DOMAINS", nil),
+			Path:    r.str("APP_DISPOSABLE_EMAIL_DOMAINS_PATH"),
+			Exclude: r.list("APP_DISPOSABLE_EMAIL_DOMAINS_EXCLUDE", nil),
+		},
 		SendGrid: SendGrid{
 			APIHost:            r.strOr("APP_SENDGRID_API_HOST", sendgrid.DefaultBaseURL),
 			VerificationAPIKey: r.str("APP_SENDGRID_EMAIL_VERIFICATION_API_KEY"),
@@ -162,11 +180,15 @@ func (c *Config) validate() []error {
 	req(c.PreSignUp.Enabled || c.PostConfirmation.Enabled || c.PreAuthentication.Enabled,
 		"at least one of APP_PRESIGNUP_ENABLED, APP_POSTCONFIRMATION_ENABLED, or APP_PREAUTHENTICATION_ENABLED must be true")
 
+	// verification and the disposable email domains only apply to PreSignUp,
+	// so their settings are only checked when that hook is enabled
 	if c.PreSignUp.Enabled {
 		req(c.PreSignUp.PolicyPath != "", "APP_PRESIGNUP_POLICY_PATH is required when APP_PRESIGNUP_ENABLED is true")
 
-		// verification only applies to PreSignUp, so its settings are only
-		// checked when that hook is enabled
+		// the file is read, and its entries checked, when the hook is built
+		errs = append(errs, entryErrors("APP_DISPOSABLE_EMAIL_DOMAINS", c.DisposableEmailDomains.Domains)...)
+		errs = append(errs, entryErrors("APP_DISPOSABLE_EMAIL_DOMAINS_EXCLUDE", c.DisposableEmailDomains.Exclude)...)
+
 		if v := c.EmailVerification; v.Enabled {
 			req(c.SendGrid.VerificationAPIKey != "",
 				"APP_SENDGRID_EMAIL_VERIFICATION_API_KEY is required when APP_EMAIL_VERIFICATION_ENABLED is true")
@@ -197,6 +219,16 @@ func (c *Config) validate() []error {
 		errs = append(errs, fmt.Errorf("APP_SENDGRID_API_HOST: %q must be an https URL such as %s", c.SendGrid.APIHost, sendgrid.DefaultBaseURL))
 	}
 
+	return errs
+}
+
+func entryErrors(key string, entries []string) []error {
+	var errs []error
+	for _, e := range entries {
+		if _, err := disposable.ParseEntry(e); err != nil {
+			errs = append(errs, fmt.Errorf("%s: %w", key, err))
+		}
+	}
 	return errs
 }
 

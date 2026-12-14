@@ -45,23 +45,40 @@ Lambda environment variables are visible to anyone who can read the
 function's configuration. Restrict `lambda:GetFunctionConfiguration`, or
 encrypt the variables with a KMS key.
 
+## Disposable email domains
+
+Used by the PreSignUp hook, and only checked when it is enabled. They extend
+the built-in list, which is always on. See
+[disposable email domains](presignup.md#disposable-email-domains).
+
+| Variable                               | Description                                                                 | Default |
+| -------------------------------------- | --------------------------------------------------------------------------- | ------- |
+| `APP_DISPOSABLE_EMAIL_DOMAINS`         | Domains to treat as disposable, with their subdomains. For a few: Lambda limits a function's environment variables to 4 KB. | unset |
+| `APP_DISPOSABLE_EMAIL_DOMAINS_PATH`    | Path to a file of domains to treat as disposable, one per line; `#` starts a comment. | unset |
+| `APP_DISPOSABLE_EMAIL_DOMAINS_EXCLUDE` | Domains never treated as disposable, with their subdomains unless one is listed. | unset |
+
+Entries are domains such as `example.com`, without `@` or wildcards. A bad
+entry, or a file that can't be read, stops the function from starting.
+
 ## Packaging
 
-The function reads its policies from files in the deployment package. By
-convention they are named after their hook:
+The function reads its policies, and an optional list of disposable email
+domains, from files in the deployment package. By convention the policies
+are named after their hook:
 
 ```text
 lambda.zip
 ├── bootstrap
-├── presignup.rego          # APP_PRESIGNUP_POLICY_PATH=presignup.rego
-├── postconfirmation.rego   # APP_POSTCONFIRMATION_POLICY_PATH=postconfirmation.rego
-└── preauthentication.rego  # APP_PREAUTHENTICATION_POLICY_PATH=preauthentication.rego
+├── presignup.rego                # APP_PRESIGNUP_POLICY_PATH=presignup.rego
+├── postconfirmation.rego         # APP_POSTCONFIRMATION_POLICY_PATH=postconfirmation.rego
+├── preauthentication.rego        # APP_PREAUTHENTICATION_POLICY_PATH=preauthentication.rego
+└── disposable-email-domains.txt  # APP_DISPOSABLE_EMAIL_DOMAINS_PATH=disposable-email-domains.txt
 ```
 
 `make package PRESIGNUP_POLICY=... POSTCONFIRMATION_POLICY=...
-PREAUTHENTICATION_POLICY=...` builds this zip. The same zip can back one
-function per hook (each with its own hook enabled), or one function attached
-to several triggers.
+PREAUTHENTICATION_POLICY=... DISPOSABLE_EMAIL_DOMAINS=...` builds this zip.
+The same zip can back one function per hook (each with its own hook
+enabled), or one function attached to several triggers.
 
 ## IAM permissions
 
@@ -115,8 +132,10 @@ pool's ARN as the source ARN.
   it has enabled.
 - **Logs:** JSON on stdout. Every record for an event carries `request_id`,
   `trigger`, `user_pool_id`, and `client_id`. PreSignUp records add the
-  user's masked `email` (`e***@example.com`), and PostConfirmation and
-  PreAuthentication records add the user's `sub`.
+  user's masked `email` (`e***@example.com`) and, from
+  [`emailDomain`](presignup.md#policy-input), `email_domain_disposable` and
+  `email_domain_source`. PostConfirmation and PreAuthentication records add
+  the user's `sub`.
 - **AWS SDK retries:** each Cognito and DynamoDB call is retried at most
   once, so retries fit in Cognito's 5 seconds.
 - **Alarms:** see monitoring for [PreSignUp](presignup.md#failure-handling),

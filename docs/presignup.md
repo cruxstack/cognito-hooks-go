@@ -3,9 +3,10 @@
 Cognito invokes the
 [PreSignUp trigger](https://docs.aws.amazon.com/cognito/latest/developerguide/user-pool-lambda-pre-sign-up.html)
 before it creates a user. The hook runs your policy, which allows or denies
-the sign-up and can set Cognito's auto-confirm and auto-verify flags.
-Optionally, the hook first checks the user's email address with SendGrid and
-gives the policy the result.
+the sign-up and can set Cognito's auto-confirm and auto-verify flags. The
+policy is told whether the user's email domain is
+[disposable](#disposable-email-domains). Optionally, the hook first checks
+the address with SendGrid and gives the policy the result.
 
 Enable it with `APP_PRESIGNUP_ENABLED=true` and a policy at
 `APP_PRESIGNUP_POLICY_PATH`.
@@ -20,10 +21,12 @@ Enable it with `APP_PRESIGNUP_ENABLED=true` and a policy at
 
 ## How it works
 
-1. If email verification is on for the trigger and the user has an `email`
+1. If the user has an `email` attribute, its domain is looked up in the
+   [disposable email domain list](#disposable-email-domains).
+2. If email verification is on for the trigger and the user has an `email`
    attribute, the address is verified (see [below](#email-verification)).
-2. The policy evaluates the event and returns its actions.
-3. On `signup.allow`, the hook returns Cognito's flags, set by the other
+3. The policy evaluates the event and returns its actions.
+4. On `signup.allow`, the hook returns Cognito's flags, set by the other
    actions. On `signup.deny`, it returns the policy's reason as an error, and
    Cognito rejects the sign-up.
 
@@ -44,6 +47,14 @@ Enable it with `APP_PRESIGNUP_ENABLED=true` and a policy at
   "validationData": {},
   // the ClientMetadata the app passed to SignUp; {} when there is none
   "clientMetadata": { "locale": "en" },
+
+  // set when the user has an email address that can be parsed
+  "emailDomain": {
+    "domain": "example.com", // lowercase, with international names in xn-- form
+    "disposable": false,     // a disposable email service's domain
+    "match": "...",          // the list entry that decided; omitted when none matched
+    "source": "..."          // builtin, custom, or exclude; omitted when none matched
+  },
 
   // set when verification ran and the address could be checked
   "emailVerification": {
@@ -127,12 +138,49 @@ rejected.
 | An unknown action or parameter, or no `signup.*` action       | rejected with `the sign-up policy failed`; logged   |
 | SendGrid is unavailable or returns an error                   | logged; the policy runs without `emailVerification` |
 | The policy doesn't compile or define its `result` rule        | the function doesn't start                          |
+| A disposable domain entry is bad, or its file can't be read   | the function doesn't start                          |
 
 A denial is returned to Cognito as an error, so the function's `Errors`
 metric counts every denied sign-up. To alarm on failures rather than
 denials, use CloudWatch Logs metric filters on the function's log group for
 `{ $.msg = "sign-up rejected because the policy failed" }` and
 `{ $.msg = "startup failed" }`.
+
+## Disposable email domains
+
+The hook looks up the domain of the user's address in a list of disposable
+email domains, for every trigger, and gives the policy the result as
+`emailDomain`. The lookup is offline and always on, and only reports: the
+policy decides what to do with it.
+
+- **Matching.** The domain is lowercased, a trailing dot removed, and an
+  international name converted to its `xn--` form. It matches an entry
+  equal to it or to one of its parents, so `mail.mailinator.com` matches
+  `mailinator.com`. The longest matching entry decides, and an exclusion
+  wins over the same domain in another list.
+- **Adding domains.** List a few in `APP_DISPOSABLE_EMAIL_DOMAINS`; Lambda
+  limits all of a function's environment variables to 4 KB. For more, put
+  one per line in a file in the deployment package, named by
+  `APP_DISPOSABLE_EMAIL_DOMAINS_PATH`; `#` starts a comment. Their `source`
+  is `custom`.
+- **Excluding domains.** List false positives in
+  `APP_DISPOSABLE_EMAIL_DOMAINS_EXCLUDE`. They aren't disposable, and their
+  `source` is `exclude`.
+- **Entries** are domains such as `example.com`, without `@` or wildcards;
+  an entry also matches its subdomains. A bad entry, or a file that can't
+  be read, stops the function from starting.
+- **The built-in list** is
+  [disposable-email-domains](https://github.com/disposable-email-domains/disposable-email-domains)
+  (CC0, about 11,000 domains), embedded in the function, so a release
+  carries the list it was built with. `make update-disposable-domains`
+  refreshes it.
+
+`emailVerification.disposable` is a separate signal: SendGrid's own
+detection. It needs [email verification](#email-verification), a paid
+SendGrid plan, and a call per sign-up, and is missing for the triggers that
+aren't verified and when SendGrid is unavailable. `emailDomain.disposable`
+comes from the lists above, for every sign-up with an address.
+`APP_EMAIL_VERIFICATION_ALLOWLIST` only affects SendGrid.
 
 ## Email verification
 

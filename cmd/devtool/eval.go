@@ -131,7 +131,7 @@ func evalEvent(ctx context.Context, raw json.RawMessage, res *evalResult, o eval
 		if e.Request.UserAttributes["email"] != "" && slices.Contains(o.verifyTriggers, e.TriggerSource) {
 			v = o.verification
 		}
-		in := presignup.NewPolicyInput(&e, v)
+		in := presignup.NewPolicyInput(&e, nil, v)
 		res.Input = in
 
 		d, err := presignup.Decide(ctx, o.presignup, in)

@@ -16,6 +16,7 @@ import (
 	"github.com/aws/aws-sdk-go-v2/service/dynamodb"
 
 	"github.com/cruxstack/cognito-hooks-go/internal/config"
+	"github.com/cruxstack/cognito-hooks-go/internal/disposable"
 	"github.com/cruxstack/cognito-hooks-go/internal/handler"
 	"github.com/cruxstack/cognito-hooks-go/internal/policy"
 	"github.com/cruxstack/cognito-hooks-go/internal/postconfirmation"
@@ -111,6 +112,11 @@ func newPreSignUp(ctx context.Context, cfg *config.Config, d *deps) (*presignup.
 		return nil, err
 	}
 
+	domains, err := DisposableDomains(ctx, cfg.DisposableEmailDomains)
+	if err != nil {
+		return nil, fmt.Errorf("disposable email domains: %w", err)
+	}
+
 	var verifier verify.Verifier
 	if v := cfg.EmailVerification; v.Enabled {
 		verifier = verify.SendGrid{
@@ -123,9 +129,23 @@ func newPreSignUp(ctx context.Context, cfg *config.Config, d *deps) (*presignup.
 
 	return presignup.New(presignup.Config{
 		Policy:         pol,
+		Domains:        domains,
 		Verifier:       verifier,
 		VerifyTriggers: cfg.EmailVerification.Triggers,
 	})
+}
+
+// DisposableDomains loads the built-in list of disposable email domains,
+// extended by the configuration.
+func DisposableDomains(ctx context.Context, c config.DisposableEmailDomains) (*disposable.List, error) {
+	dc := disposable.Config{
+		Custom:  []disposable.Loader{disposable.Domains(c.Domains)},
+		Exclude: []disposable.Loader{disposable.Domains(c.Exclude)},
+	}
+	if c.Path != "" {
+		dc.Custom = append(dc.Custom, disposable.File(c.Path))
+	}
+	return disposable.New(ctx, dc)
 }
 
 func newPostConfirmation(ctx context.Context, cfg *config.Config, awsCfg aws.Config, d *deps) (*postconfirmation.Hook, error) {

@@ -1,7 +1,8 @@
 // Package presignup implements the PreSignUp hook. A policy's actions decide
 // whether a user may sign up and can set Cognito's auto-confirm and
-// auto-verify flags. The policy can be given an email verification result
-// for the new user's address.
+// auto-verify flags. The policy is told whether the new user's email domain
+// is disposable, and can be given an email verification result for the
+// address.
 package presignup
 
 import (
@@ -16,6 +17,7 @@ import (
 
 	"github.com/cruxstack/cognito-hooks-go/internal/action"
 	"github.com/cruxstack/cognito-hooks-go/internal/cognito"
+	"github.com/cruxstack/cognito-hooks-go/internal/disposable"
 	"github.com/cruxstack/cognito-hooks-go/internal/logging"
 	"github.com/cruxstack/cognito-hooks-go/internal/policy"
 	"github.com/cruxstack/cognito-hooks-go/internal/verify"
@@ -85,20 +87,38 @@ type PolicyInput struct {
 	UserAttributes map[string]string `json:"userAttributes"`
 	ValidationData map[string]string `json:"validationData"`
 	ClientMetadata map[string]string `json:"clientMetadata"`
+	// EmailDomain is set when the user has an email address that can be
+	// parsed.
+	EmailDomain *disposable.Result `json:"emailDomain,omitempty"`
 	// EmailVerification is set when verification ran for this event and the
 	// address could be checked.
 	EmailVerification *verify.Result `json:"emailVerification,omitempty"`
 }
 
 // NewPolicyInput builds the policy input for an event.
-func NewPolicyInput(e *Event, v *verify.Result) PolicyInput {
+func NewPolicyInput(e *Event, d *disposable.Result, v *verify.Result) PolicyInput {
 	return PolicyInput{
 		Header:            cognito.NewHeader(e.CognitoEventUserPoolsHeader),
 		UserAttributes:    cognito.Map(e.Request.UserAttributes),
 		ValidationData:    cognito.Map(e.Request.ValidationData),
 		ClientMetadata:    cognito.Map(e.Request.ClientMetadata),
+		EmailDomain:       d,
 		EmailVerification: v,
 	}
+}
+
+// EmailDomain looks up the domain of email in the disposable email domain
+// list. It returns nil when there is no list or no domain that can be
+// parsed.
+func EmailDomain(domains *disposable.List, email string) *disposable.Result {
+	if domains == nil {
+		return nil
+	}
+	domain, ok := verify.Domain(email)
+	if !ok {
+		return nil
+	}
+	return domains.Lookup(domain)
 }
 
 // Decision is what the hook does with a sign-up, resolved from the policy's
@@ -179,6 +199,9 @@ func Decide(ctx context.Context, p *policy.Engine, in PolicyInput) (*Decision, e
 // Config configures the hook.
 type Config struct {
 	Policy *policy.Engine
+	// Domains is the disposable email domain list for input.emailDomain. Nil
+	// leaves emailDomain out.
+	Domains *disposable.List
 	// Verifier verifies the user's email address before the policy runs. Nil
 	// disables verification.
 	Verifier verify.Verifier
@@ -189,6 +212,7 @@ type Config struct {
 // Hook handles PreSignUp events.
 type Hook struct {
 	policy         *policy.Engine
+	domains        *disposable.List
 	verifier       verify.Verifier
 	verifyTriggers []string
 }
@@ -198,7 +222,7 @@ func New(cfg Config) (*Hook, error) {
 	if cfg.Policy == nil {
 		return nil, errors.New("presignup: a policy is required")
 	}
-	return &Hook{policy: cfg.Policy, verifier: cfg.Verifier, verifyTriggers: cfg.VerifyTriggers}, nil
+	return &Hook{policy: cfg.Policy, domains: cfg.Domains, verifier: cfg.Verifier, verifyTriggers: cfg.VerifyTriggers}, nil
 }
 
 // Handle decides one sign-up. It sets the event's response when the policy
@@ -207,9 +231,10 @@ func New(cfg Config) (*Hook, error) {
 // Cognito rejects the sign-up.
 func (h *Hook) Handle(ctx context.Context, e *Event) error {
 	email := strings.TrimSpace(e.Request.UserAttributes["email"])
-	ctx = logging.WithAttrs(ctx, slog.String("email", logging.MaskEmail(email)))
+	domain := EmailDomain(h.domains, email)
+	ctx = logging.WithAttrs(ctx, logAttrs(email, domain)...)
 
-	d, err := Decide(ctx, h.policy, NewPolicyInput(e, h.verify(ctx, e.TriggerSource, email)))
+	d, err := Decide(ctx, h.policy, NewPolicyInput(e, domain, h.verify(ctx, e.TriggerSource, email)))
 	if err != nil {
 		slog.ErrorContext(ctx, "sign-up rejected because the policy failed", "error", err)
 		return ErrPolicyFailed
@@ -227,6 +252,18 @@ func (h *Hook) Handle(ctx context.Context, e *Event) error {
 		"auto_verify_phone", e.Response.AutoVerifyPhone,
 	)
 	return nil
+}
+
+// logAttrs are added to every log record for the event.
+func logAttrs(email string, domain *disposable.Result) []slog.Attr {
+	attrs := []slog.Attr{slog.String("email", logging.MaskEmail(email))}
+	if domain != nil {
+		attrs = append(attrs, slog.Bool("email_domain_disposable", domain.Disposable))
+		if domain.Source != "" {
+			attrs = append(attrs, slog.String("email_domain_source", domain.Source))
+		}
+	}
+	return attrs
 }
 
 // verify returns the verification result for the address, or nil when

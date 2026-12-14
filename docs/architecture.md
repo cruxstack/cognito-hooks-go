@@ -6,8 +6,8 @@ routes the event to the hook for its trigger source, which returns the
 (possibly changed) event or an error.
 
 ```text
-Cognito ─▶ handler ─┬─▶ PreSignUp:         verify ─▶ policy ─▶ actions ─▶ allow (flags) / deny (error)
-           (routes  │                      (SendGrid) (Rego)
+Cognito ─▶ handler ─┬─▶ PreSignUp:         disposable ─▶ verify ─▶ policy ─▶ actions ─▶ allow (flags) / deny (error)
+           (routes  │                      (lists)       (SendGrid) (Rego)
            by trigger)
                     ├─▶ PostConfirmation:  policy ─▶ actions ─▶ AdminSetUserPassword ─▶ record
                     │                      (Rego)               (Cognito; not for       (DynamoDB;
@@ -39,6 +39,7 @@ restrictive action wins) and carries them out in its own order.
 | `internal/cognito`          | The policy input fields every hook shares.                                                           |
 | `internal/policy`           | Compiles and evaluates Rego policies.                                                                |
 | `internal/action`           | Decodes the actions a policy returns (`{"actions": [...]}`), which each hook resolves.               |
+| `internal/disposable`       | The disposable email domain list: the built-in list, operators' lists (`disposable.Loader`), and lookups. |
 | `internal/verify`           | Email verification with SendGrid and the domain allowlist.                                           |
 | `internal/sendgrid`         | A minimal client for the SendGrid Email Address Validation API.                                      |
 | `internal/password`         | Random passwords that satisfy any Cognito password policy.                                           |
