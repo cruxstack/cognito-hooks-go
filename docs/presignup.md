@@ -173,8 +173,9 @@ policy decides what to do with it, as
 - **The built-in list** is
   [disposable-email-domains](https://github.com/disposable-email-domains/disposable-email-domains)
   (CC0, about 11,000 domains), embedded in the function, so a release
-  carries the list it was built with. `make update-disposable-domains`
-  refreshes it.
+  carries the list it was built with. A weekly workflow runs `make
+  update-disposable-domains` and opens a pull request when the list
+  changes.
 
 `emailVerification.disposable` is a separate signal: SendGrid's own
 detection. It needs [email verification](#email-verification), a paid
