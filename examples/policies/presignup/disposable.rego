@@ -2,9 +2,10 @@ package cognito_hook_presignup
 
 # Denies self sign-up with an address at a disposable email service, using
 # input.emailDomain: the hook's built-in list of disposable email domains,
-# extended by APP_DISPOSABLE_EMAIL_DOMAINS, APP_DISPOSABLE_EMAIL_DOMAINS_PATH,
-# and APP_DISPOSABLE_EMAIL_DOMAINS_EXCLUDE. Users that an administrator
-# creates or that sign in through a federated identity provider are allowed.
+# extended by APP_DISPOSABLE_EMAIL_DOMAINS and
+# APP_DISPOSABLE_EMAIL_DOMAINS_PATH. Users that an administrator creates or
+# that sign in through a federated identity provider are allowed. To let a
+# listed domain through, add a condition to the rule.
 #
 # input.emailDomain is missing when the user has no address that can be
 # parsed. Comparing with "== true" lets those sign-ups through.

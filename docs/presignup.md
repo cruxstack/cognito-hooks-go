@@ -52,8 +52,8 @@ Enable it with `APP_PRESIGNUP_ENABLED=true` and a policy at
   "emailDomain": {
     "domain": "example.com", // lowercase, with international names in xn-- form
     "disposable": false,     // a disposable email service's domain
-    "match": "...",          // the list entry that decided; omitted when none matched
-    "source": "..."          // builtin, custom, or exclude; omitted when none matched
+    "match": "...",          // the list entry that matched; omitted when none did
+    "source": "..."          // builtin or custom; omitted when no entry matched
   },
 
   // set when verification ran and the address could be checked
@@ -157,16 +157,15 @@ policy decides what to do with it, as
 - **Matching.** The domain is lowercased, a trailing dot removed, and an
   international name converted to its `xn--` form. It matches an entry
   equal to it or to one of its parents, so `mail.mailinator.com` matches
-  `mailinator.com`. The longest matching entry decides, and an exclusion
-  wins over the same domain in another list.
+  `mailinator.com`. `match` is the longest entry that matches.
 - **Adding domains.** List a few in `APP_DISPOSABLE_EMAIL_DOMAINS`; Lambda
   limits all of a function's environment variables to 4 KB. For more, put
   one per line in a file in the deployment package, named by
   `APP_DISPOSABLE_EMAIL_DOMAINS_PATH`; `#` starts a comment. Their `source`
   is `custom`.
-- **Excluding domains.** List false positives in
-  `APP_DISPOSABLE_EMAIL_DOMAINS_EXCLUDE`. They aren't disposable, and their
-  `source` is `exclude`.
+- **Exceptions** belong in the policy: the lists only add domains. To let a
+  listed domain through, add a condition on `emailDomain.match` or
+  `emailDomain.domain` to the rule that denies.
 - **Entries** are domains such as `example.com`, without `@` or wildcards;
   an entry also matches its subdomains. A bad entry, or a file that can't
   be read, stops the function from starting.

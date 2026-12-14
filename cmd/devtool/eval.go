@@ -51,7 +51,6 @@ func evalCmd(ctx context.Context, args []string, out io.Writer) error {
 	verifyTriggers := fs.String("verify-triggers", presignup.TriggerSignUp, "comma-separated trigger sources -verdict applies to, as in APP_EMAIL_VERIFICATION_FOR_TRIGGER_SOURCES")
 	disposableDomains := fs.String("disposable-email-domains", "", "comma-separated domains to add to the built-in disposable email domains, as in APP_DISPOSABLE_EMAIL_DOMAINS")
 	disposableDomainsPath := fs.String("disposable-email-domains-path", "", "file of domains to add to the built-in disposable email domains, as in APP_DISPOSABLE_EMAIL_DOMAINS_PATH")
-	disposableDomainsExclude := fs.String("disposable-email-domains-exclude", "", "comma-separated domains never treated as disposable, as in APP_DISPOSABLE_EMAIL_DOMAINS_EXCLUDE")
 	showInput := fs.Bool("show-input", false, "print the policy input for each event")
 	if err := fs.Parse(args); err != nil {
 		return err
@@ -76,7 +75,6 @@ func evalCmd(ctx context.Context, args []string, out io.Writer) error {
 		if o.domains, err = app.DisposableDomains(ctx, config.DisposableEmailDomains{
 			Domains: splitList(*disposableDomains),
 			Path:    *disposableDomainsPath,
-			Exclude: splitList(*disposableDomainsExclude),
 		}); err != nil {
 			return fmt.Errorf("disposable email domains: %w", err)
 		}

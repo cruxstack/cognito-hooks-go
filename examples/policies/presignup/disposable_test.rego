@@ -30,12 +30,6 @@ test_other_domain_is_allowed if {
 	count(denials(r)) == 0
 }
 
-test_excluded_domain_is_allowed if {
-	excluded := {"domain": "mailinator.com", "disposable": false, "match": "mailinator.com", "source": "exclude"}
-	r := policy.result with input as sign_up("PreSignUp_SignUp", excluded)
-	count(denials(r)) == 0
-}
-
 test_missing_email_domain_is_allowed if {
 	r := policy.result with input as {"trigger": "PreSignUp_SignUp", "userAttributes": {}}
 	count(denials(r)) == 0

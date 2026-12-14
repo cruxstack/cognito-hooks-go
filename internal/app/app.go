@@ -138,14 +138,11 @@ func newPreSignUp(ctx context.Context, cfg *config.Config, d *deps) (*presignup.
 // DisposableDomains loads the built-in list of disposable email domains,
 // extended by the configuration.
 func DisposableDomains(ctx context.Context, c config.DisposableEmailDomains) (*disposable.List, error) {
-	dc := disposable.Config{
-		Custom:  []disposable.Loader{disposable.Domains(c.Domains)},
-		Exclude: []disposable.Loader{disposable.Domains(c.Exclude)},
-	}
+	custom := []disposable.Loader{disposable.Domains(c.Domains)}
 	if c.Path != "" {
-		dc.Custom = append(dc.Custom, disposable.File(c.Path))
+		custom = append(custom, disposable.File(c.Path))
 	}
-	return disposable.New(ctx, dc)
+	return disposable.New(ctx, custom...)
 }
 
 func newPostConfirmation(ctx context.Context, cfg *config.Config, awsCfg aws.Config, d *deps) (*postconfirmation.Hook, error) {

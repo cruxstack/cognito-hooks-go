@@ -127,7 +127,7 @@ fails if any event does. Useful flags:
 | `-preauthentication-policy` | The PreAuthentication policy, for `PreAuthentication_*` events. Outcomes assume password rotation is enabled. eval reads no rotation records, so `passwordReplacedAt` is `null` and `password.replace` means the hook replaces the password if it is stale. |
 | `-verdict Invalid`         | Gives PreSignUp events a SendGrid result with this verdict (`Valid`, `Risky`, `Invalid`). |
 | `-verify-triggers`         | The trigger sources `-verdict` applies to; `PreSignUp_SignUp` by default.      |
-| `-disposable-email-domains`, `-disposable-email-domains-path`, `-disposable-email-domains-exclude` | Extend the built-in list that PreSignUp events' `emailDomain` comes from, as the [settings](configuration.md#disposable-email-domains) do. |
+| `-disposable-email-domains`, `-disposable-email-domains-path` | Extend the built-in list that PreSignUp events' `emailDomain` comes from, as the [settings](configuration.md#disposable-email-domains) do. |
 | `-show-input`              | Prints the exact policy input for each event.                                  |
 
 Events can be one event object or an array. With `APP_LOG_LEVEL=debug`, the

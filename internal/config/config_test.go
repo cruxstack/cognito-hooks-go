@@ -54,7 +54,6 @@ func TestLoad_Everything(t *testing.T) {
 		"APP_EMAIL_VERIFICATION_ALLOWLIST":                "Example.com, internal.test",
 		"APP_DISPOSABLE_EMAIL_DOMAINS":                    "temp.example.org, Mail.Example.net,",
 		"APP_DISPOSABLE_EMAIL_DOMAINS_PATH":               " disposable-email-domains.txt ",
-		"APP_DISPOSABLE_EMAIL_DOMAINS_EXCLUDE":            "mailinator.com",
 		"APP_SENDGRID_API_HOST":                           "https://api.eu.sendgrid.com",
 		"APP_SENDGRID_EMAIL_VERIFICATION_API_KEY":         "SG.key",
 	})
@@ -82,7 +81,6 @@ func TestLoad_Everything(t *testing.T) {
 		DisposableEmailDomains: DisposableEmailDomains{
 			Domains: []string{"temp.example.org", "Mail.Example.net"},
 			Path:    "disposable-email-domains.txt",
-			Exclude: []string{"mailinator.com"},
 		},
 		SendGrid: SendGrid{APIHost: "https://api.eu.sendgrid.com", VerificationAPIKey: "SG.key"},
 	}
@@ -195,16 +193,15 @@ func TestLoad_Errors(t *testing.T) {
 		},
 		"invalid disposable email domains": {
 			vars: map[string]string{
-				"APP_PRESIGNUP_ENABLED":                "true",
-				"APP_PRESIGNUP_POLICY_PATH":            "policy.rego",
-				"APP_DISPOSABLE_EMAIL_DOMAINS":         "temp.example.org, user@example.org, *.example.net",
-				"APP_DISPOSABLE_EMAIL_DOMAINS_EXCLUDE": "com, mailinator.com, exa mple.com",
+				"APP_PRESIGNUP_ENABLED":        "true",
+				"APP_PRESIGNUP_POLICY_PATH":    "policy.rego",
+				"APP_DISPOSABLE_EMAIL_DOMAINS": "temp.example.org, user@example.org, *.example.net, com, exa mple.com",
 			},
 			want: []string{
 				`APP_DISPOSABLE_EMAIL_DOMAINS: "user@example.org" is an address`,
 				`APP_DISPOSABLE_EMAIL_DOMAINS: "*.example.net" has a wildcard`,
-				`APP_DISPOSABLE_EMAIL_DOMAINS_EXCLUDE: "com" is a top-level domain`,
-				`APP_DISPOSABLE_EMAIL_DOMAINS_EXCLUDE: "exa mple.com" is not a domain`,
+				`APP_DISPOSABLE_EMAIL_DOMAINS: "com" is a top-level domain`,
+				`APP_DISPOSABLE_EMAIL_DOMAINS: "exa mple.com" is not a domain`,
 			},
 		},
 		"removed variables": {

@@ -50,7 +50,7 @@ func load(t *testing.T, path, query string) *policy.Engine {
 // function always has.
 func builtinDomains(t *testing.T) *disposable.List {
 	t.Helper()
-	l, err := disposable.New(context.Background(), disposable.Config{})
+	l, err := disposable.New(context.Background())
 	if err != nil {
 		t.Fatal(err)
 	}

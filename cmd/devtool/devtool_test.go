@@ -132,7 +132,6 @@ func TestEval_EmailDomain(t *testing.T) {
 		"-presignup-policy", examples + "policies/presignup/allow.rego", "-show-input",
 		"-disposable-email-domains", "mailinator.test",
 		"-disposable-email-domains-path", path,
-		"-disposable-email-domains-exclude", "gmail.test",
 		"-events", examples + "events/presignup.json",
 	}, &out)
 	if err != nil {
@@ -143,7 +142,7 @@ func TestEval_EmailDomain(t *testing.T) {
 		"emma@example.com":        `{"disposable":false,"domain":"example.com"}`,
 		"mallory@mailinator.test": `{"disposable":true,"domain":"mailinator.test","match":"mailinator.test","source":"custom"}`,
 		"noah@partner.test":       `{"disposable":true,"domain":"partner.test","match":"partner.test","source":"custom"}`,
-		"olivia@gmail.test":       `{"disposable":false,"domain":"gmail.test","match":"gmail.test","source":"exclude"}`,
+		"olivia@gmail.test":       `{"disposable":false,"domain":"gmail.test"}`,
 		"e2e+1@example.com":       `{"disposable":false,"domain":"example.com"}`,
 		"liam@mailinator.com":     `{"disposable":true,"domain":"mailinator.com","match":"mailinator.com","source":"builtin"}`,
 	}

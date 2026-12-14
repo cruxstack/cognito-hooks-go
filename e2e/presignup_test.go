@@ -148,15 +148,14 @@ func TestPreSignUp_InvalidPolicyFailsAtStartup(t *testing.T) {
 	}
 }
 
-// The built-in list, the domains in the environment and in a file, and the
-// exclusions reach the policy as input.emailDomain.
+// The built-in list and the domains in the environment and in a file reach
+// the policy as input.emailDomain.
 func TestPreSignUp_DisposableEmailDomains(t *testing.T) {
 	echo := "package cognito_hook_presignup\n\n" +
 		`result := {"actions": [{"action": "signup.deny", "reason": json.marshal(object.get(input, "emailDomain", null))}]}`
 	e := preSignUpEnv(t, writePolicy(t, echo), map[string]string{
-		"APP_DISPOSABLE_EMAIL_DOMAINS":         "env.example.org",
-		"APP_DISPOSABLE_EMAIL_DOMAINS_PATH":    writeFile(t, "domains.txt", "# disposable domains\n\nfile.example.org\n"),
-		"APP_DISPOSABLE_EMAIL_DOMAINS_EXCLUDE": "yopmail.com, team.mailinator.com",
+		"APP_DISPOSABLE_EMAIL_DOMAINS":      "env.example.org, team.mailinator.com",
+		"APP_DISPOSABLE_EMAIL_DOMAINS_PATH": writeFile(t, "domains.txt", "# disposable domains\n\nfile.example.org\n"),
 	})
 
 	for email, want := range map[string]string{
@@ -164,8 +163,7 @@ func TestPreSignUp_DisposableEmailDomains(t *testing.T) {
 		"emma@mail.mailinator.com":   `{"disposable":true,"domain":"mail.mailinator.com","match":"mailinator.com","source":"builtin"}`,
 		"emma@a.env.example.org":     `{"disposable":true,"domain":"a.env.example.org","match":"env.example.org","source":"custom"}`,
 		"emma@File.Example.org":      `{"disposable":true,"domain":"file.example.org","match":"file.example.org","source":"custom"}`,
-		"emma@yopmail.com":           `{"disposable":false,"domain":"yopmail.com","match":"yopmail.com","source":"exclude"}`,
-		"emma@a.team.mailinator.com": `{"disposable":false,"domain":"a.team.mailinator.com","match":"team.mailinator.com","source":"exclude"}`,
+		"emma@a.team.mailinator.com": `{"disposable":true,"domain":"a.team.mailinator.com","match":"team.mailinator.com","source":"custom"}`,
 		"emma@example.com":           `{"disposable":false,"domain":"example.com"}`,
 		"not an address":             "null",
 	} {
@@ -182,8 +180,7 @@ func TestPreSignUp_DisposableEmailDomains(t *testing.T) {
 // for the user.
 func TestPreSignUp_DisposableDomainIsDenied(t *testing.T) {
 	e := preSignUpEnv(t, policies+"presignup/disposable.rego", map[string]string{
-		"APP_DISPOSABLE_EMAIL_DOMAINS":         "temp.example.org",
-		"APP_DISPOSABLE_EMAIL_DOMAINS_EXCLUDE": "yopmail.com",
+		"APP_DISPOSABLE_EMAIL_DOMAINS": "temp.example.org",
 	})
 
 	for _, email := range []string{"liam@mailinator.com", "liam@Mail.Mailinator.com", "liam@temp.example.org"} {
@@ -193,7 +190,6 @@ func TestPreSignUp_DisposableDomainIsDenied(t *testing.T) {
 		}
 	}
 	e.mustHandle(preSignUpEvent("PreSignUp_SignUp", "web", "emma@example.com"))
-	e.mustHandle(preSignUpEvent("PreSignUp_SignUp", "web", "liam@yopmail.com"))
 	e.mustHandle(preSignUpEvent("PreSignUp_AdminCreateUser", "CLIENT_ID_NOT_APPLICABLE", "liam@mailinator.com"))
 }
 
@@ -205,12 +201,9 @@ func TestPreSignUp_InvalidDisposableEmailDomainsFailAtStartup(t *testing.T) {
 		return config.Load(func(k string) (string, bool) { v, ok := vars[k]; return v, ok })
 	}
 
-	_, err := load(map[string]string{
-		"APP_DISPOSABLE_EMAIL_DOMAINS":         "*.example.org",
-		"APP_DISPOSABLE_EMAIL_DOMAINS_EXCLUDE": "user@example.org",
-	})
-	if err == nil || !strings.Contains(err.Error(), "APP_DISPOSABLE_EMAIL_DOMAINS: ") || !strings.Contains(err.Error(), "APP_DISPOSABLE_EMAIL_DOMAINS_EXCLUDE: ") {
-		t.Errorf("config.Load() = %v, want both lists' problems", err)
+	_, err := load(map[string]string{"APP_DISPOSABLE_EMAIL_DOMAINS": "*.example.org, user@example.org"})
+	if err == nil || !strings.Contains(err.Error(), `"*.example.org" has a wildcard`) || !strings.Contains(err.Error(), `"user@example.org" is an address`) {
+		t.Errorf("config.Load() = %v, want every bad entry", err)
 	}
 
 	for name, tt := range map[string]struct{ path, want string }{

@@ -87,8 +87,6 @@ type DisposableEmailDomains struct {
 	Domains []string
 	// Path is optional: a file of domains to add, one per line.
 	Path string
-	// Exclude holds domains that are never disposable.
-	Exclude []string
 }
 
 // SendGrid holds the SendGrid API settings.
@@ -154,7 +152,6 @@ func Load(lookup func(string) (string, bool)) (*Config, error) {
 		DisposableEmailDomains: DisposableEmailDomains{
 			Domains: r.list("APP_DISPOSABLE_EMAIL_DOMAINS", nil),
 			Path:    r.str("APP_DISPOSABLE_EMAIL_DOMAINS_PATH"),
-			Exclude: r.list("APP_DISPOSABLE_EMAIL_DOMAINS_EXCLUDE", nil),
 		},
 		SendGrid: SendGrid{
 			APIHost:            r.strOr("APP_SENDGRID_API_HOST", sendgrid.DefaultBaseURL),
@@ -186,8 +183,11 @@ func (c *Config) validate() []error {
 		req(c.PreSignUp.PolicyPath != "", "APP_PRESIGNUP_POLICY_PATH is required when APP_PRESIGNUP_ENABLED is true")
 
 		// the file is read, and its entries checked, when the hook is built
-		errs = append(errs, entryErrors("APP_DISPOSABLE_EMAIL_DOMAINS", c.DisposableEmailDomains.Domains)...)
-		errs = append(errs, entryErrors("APP_DISPOSABLE_EMAIL_DOMAINS_EXCLUDE", c.DisposableEmailDomains.Exclude)...)
+		for _, d := range c.DisposableEmailDomains.Domains {
+			if _, err := disposable.ParseEntry(d); err != nil {
+				errs = append(errs, fmt.Errorf("APP_DISPOSABLE_EMAIL_DOMAINS: %w", err))
+			}
+		}
 
 		if v := c.EmailVerification; v.Enabled {
 			req(c.SendGrid.VerificationAPIKey != "",
@@ -219,16 +219,6 @@ func (c *Config) validate() []error {
 		errs = append(errs, fmt.Errorf("APP_SENDGRID_API_HOST: %q must be an https URL such as %s", c.SendGrid.APIHost, sendgrid.DefaultBaseURL))
 	}
 
-	return errs
-}
-
-func entryErrors(key string, entries []string) []error {
-	var errs []error
-	for _, e := range entries {
-		if _, err := disposable.ParseEntry(e); err != nil {
-			errs = append(errs, fmt.Errorf("%s: %w", key, err))
-		}
-	}
 	return errs
 }
 

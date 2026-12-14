@@ -227,9 +227,7 @@ func TestHandle_PolicyInput(t *testing.T) {
 // temp.example.org.
 func newDomains(t *testing.T) *disposable.List {
 	t.Helper()
-	l, err := disposable.New(context.Background(), disposable.Config{
-		Custom: []disposable.Loader{disposable.Domains{"temp.example.org"}},
-	})
+	l, err := disposable.New(context.Background(), disposable.Domains{"temp.example.org"})
 	if err != nil {
 		t.Fatal(err)
 	}

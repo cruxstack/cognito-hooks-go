@@ -4,8 +4,8 @@
 //
 // The built-in list is vendored from
 // https://github.com/disposable-email-domains/disposable-email-domains (CC0)
-// by "make update-disposable-domains". Operators can add domains to it and
-// exclude domains from it.
+// by "make update-disposable-domains". Operators can add domains to it; a
+// policy that needs an exception makes it.
 package disposable
 
 import (
@@ -23,11 +23,10 @@ import (
 //go:embed disposable_email_blocklist.conf
 var builtin string
 
-// Sources of the entry that decided a lookup, reported in Result.Source.
+// Sources of the entry that matched, reported in Result.Source.
 const (
 	SourceBuiltin = "builtin"
 	SourceCustom  = "custom"
-	SourceExclude = "exclude"
 )
 
 // Result is the outcome of looking up one domain.
@@ -35,7 +34,7 @@ type Result struct {
 	// Domain is the normalized domain.
 	Domain     string `json:"domain"`
 	Disposable bool   `json:"disposable"`
-	// Match is the entry that decided: the domain or its closest listed
+	// Match is the entry that matched: the domain or its closest listed
 	// parent. Empty when no entry matched.
 	Match string `json:"match,omitempty"`
 	// Source is the list Match is in. Empty when no entry matched.
@@ -48,24 +47,16 @@ type Loader interface {
 	Load(ctx context.Context) ([]string, error)
 }
 
-// Config lists the operator's lists. The built-in list is always loaded.
-type Config struct {
-	// Custom lists add disposable domains.
-	Custom []Loader
-	// Exclude lists hold domains that are never disposable.
-	Exclude []Loader
-}
-
 // List answers lookups. It is safe for concurrent use.
 type List struct {
-	// entries maps each entry to its source. For an entry in several lists,
-	// exclude wins over custom, and custom over builtin.
+	// entries maps each entry to its source. An entry that is also
+	// built in is custom.
 	entries map[string]string
 }
 
-// New loads the built-in list and the lists in cfg, and reports every
-// problem with them.
-func New(ctx context.Context, cfg Config) (*List, error) {
+// New loads the built-in list and adds the domains from custom, which only
+// add entries. It reports every problem with the custom lists.
+func New(ctx context.Context, custom ...Loader) (*List, error) {
 	l := &List{entries: make(map[string]string, strings.Count(builtin, "\n"))}
 	// the tests check that the built-in entries are normalized
 	for _, d := range entries(builtin) {
@@ -73,19 +64,14 @@ func New(ctx context.Context, cfg Config) (*List, error) {
 	}
 
 	var errs []error
-	for _, list := range []struct {
-		loaders []Loader
-		source  string
-	}{{cfg.Custom, SourceCustom}, {cfg.Exclude, SourceExclude}} {
-		for _, loader := range list.loaders {
-			ds, err := loader.Load(ctx)
-			if err != nil {
-				errs = append(errs, err)
-				continue
-			}
-			for _, d := range ds {
-				l.entries[d] = list.source
-			}
+	for _, loader := range custom {
+		ds, err := loader.Load(ctx)
+		if err != nil {
+			errs = append(errs, err)
+			continue
+		}
+		for _, d := range ds {
+			l.entries[d] = SourceCustom
 		}
 	}
 	if len(errs) > 0 {
@@ -95,8 +81,8 @@ func New(ctx context.Context, cfg Config) (*List, error) {
 }
 
 // Lookup normalizes domain and looks it up with each of its parents, so
-// x.mailinator.com matches mailinator.com. The longest matching entry
-// decides. It returns nil when domain isn't a valid domain name.
+// x.mailinator.com matches mailinator.com. Match is the longest entry that
+// matches. It returns nil when domain isn't a valid domain name.
 func (l *List) Lookup(domain string) *Result {
 	d, err := Normalize(domain)
 	if err != nil {
@@ -105,7 +91,7 @@ func (l *List) Lookup(domain string) *Result {
 	r := &Result{Domain: d}
 	for s := d; ; {
 		if source, ok := l.entries[s]; ok {
-			r.Disposable, r.Match, r.Source = source != SourceExclude, s, source
+			r.Disposable, r.Match, r.Source = true, s, source
 			return r
 		}
 		i := strings.IndexByte(s, '.')

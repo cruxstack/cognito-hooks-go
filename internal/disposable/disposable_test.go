@@ -10,9 +10,9 @@ import (
 	"testing"
 )
 
-func newList(t testing.TB, cfg Config) *List {
+func newList(t testing.TB, custom ...Loader) *List {
 	t.Helper()
-	l, err := New(context.Background(), cfg)
+	l, err := New(context.Background(), custom...)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -76,18 +76,12 @@ func TestParseEntry(t *testing.T) {
 }
 
 func TestLookup(t *testing.T) {
-	l := newList(t, Config{
-		Custom: []Loader{
-			Domains{"temp.example.org", "bücher.example", "both.example.org", "mailinator.com"},
-			Domains{"temp.example.net"},
-		},
-		Exclude: []Loader{
-			Domains{"team.mailinator.com", "yopmail.com", "both.example.org", "example.net"},
-		},
-	})
+	l := newList(t,
+		Domains{"temp.example.org", "bücher.example", "mailinator.com"},
+		Domains{"team.mailinator.com"},
+	)
 
 	tests := map[string]*Result{
-		"mailinator.com":              {Domain: "mailinator.com", Disposable: true, Match: "mailinator.com", Source: SourceCustom},
 		"guerrillamail.com":           {Domain: "guerrillamail.com", Disposable: true, Match: "guerrillamail.com", Source: SourceBuiltin},
 		"x.y.GuerrillaMail.com.":      {Domain: "x.y.guerrillamail.com", Disposable: true, Match: "guerrillamail.com", Source: SourceBuiltin},
 		"xguerrillamail.com":          {Domain: "xguerrillamail.com"},
@@ -98,13 +92,9 @@ func TestLookup(t *testing.T) {
 		"example.org":                 {Domain: "example.org"},
 		"BÜCHER.example":              {Domain: "xn--bcher-kva.example", Disposable: true, Match: "xn--bcher-kva.example", Source: SourceCustom},
 		"mail.xn--bcher-kva.example":  {Domain: "mail.xn--bcher-kva.example", Disposable: true, Match: "xn--bcher-kva.example", Source: SourceCustom},
-		"yopmail.com":                 {Domain: "yopmail.com", Match: "yopmail.com", Source: SourceExclude},
-		"both.example.org":            {Domain: "both.example.org", Match: "both.example.org", Source: SourceExclude},
-		"team.mailinator.com":         {Domain: "team.mailinator.com", Match: "team.mailinator.com", Source: SourceExclude},
-		"a.team.mailinator.com":       {Domain: "a.team.mailinator.com", Match: "team.mailinator.com", Source: SourceExclude},
-		"other.mailinator.com":        {Domain: "other.mailinator.com", Disposable: true, Match: "mailinator.com", Source: SourceCustom},
-		"a.temp.example.net":          {Domain: "a.temp.example.net", Disposable: true, Match: "temp.example.net", Source: SourceCustom},
-		"a.example.net":               {Domain: "a.example.net", Match: "example.net", Source: SourceExclude},
+		"mailinator.com":              {Domain: "mailinator.com", Disposable: true, Match: "mailinator.com", Source: SourceCustom},
+		"a.team.mailinator.com":       {Domain: "a.team.mailinator.com", Disposable: true, Match: "team.mailinator.com", Source: SourceCustom},
+		"yopmail.com":                 {Domain: "yopmail.com", Disposable: true, Match: "yopmail.com", Source: SourceBuiltin},
 		"not a domain":                nil,
 		"":                            nil,
 		strings.Repeat("a", 64) + ".": nil,
@@ -150,10 +140,7 @@ func TestFile_CapsErrors(t *testing.T) {
 
 func TestNew_ReportsEveryProblem(t *testing.T) {
 	missing := filepath.Join(t.TempDir(), "missing.txt")
-	_, err := New(context.Background(), Config{
-		Custom:  []Loader{Domains{"user@example.org", "example.org", "com"}, File(missing)},
-		Exclude: []Loader{Domains{"*.example.net"}},
-	})
+	_, err := New(context.Background(), Domains{"user@example.org", "example.org", "com"}, File(missing), Domains{"*.example.net"})
 	if err == nil {
 		t.Fatal("New() succeeded, want an error")
 	}
@@ -186,19 +173,19 @@ func TestBuiltin(t *testing.T) {
 	if n < 1000 {
 		t.Errorf("the list has %d domains", n)
 	}
-	if r := newList(t, Config{}).Lookup("mailinator.com"); r == nil || !r.Disposable || r.Source != SourceBuiltin {
+	if r := newList(t).Lookup("mailinator.com"); r == nil || !r.Disposable || r.Source != SourceBuiltin {
 		t.Errorf("Lookup(mailinator.com) = %+v", r)
 	}
 }
 
 func BenchmarkNew(b *testing.B) {
 	for b.Loop() {
-		newList(b, Config{})
+		newList(b)
 	}
 }
 
 func BenchmarkLookup(b *testing.B) {
-	l := newList(b, Config{})
+	l := newList(b)
 	for b.Loop() {
 		l.Lookup("mail.example.com")
 	}

@@ -51,14 +51,14 @@ Used by the PreSignUp hook, and only checked when it is enabled. They extend
 the built-in list, which is always on. See
 [disposable email domains](presignup.md#disposable-email-domains).
 
-| Variable                               | Description                                                                 | Default |
-| -------------------------------------- | --------------------------------------------------------------------------- | ------- |
-| `APP_DISPOSABLE_EMAIL_DOMAINS`         | Domains to treat as disposable, with their subdomains. For a few: Lambda limits a function's environment variables to 4 KB. | unset |
-| `APP_DISPOSABLE_EMAIL_DOMAINS_PATH`    | Path to a file of domains to treat as disposable, one per line; `#` starts a comment. | unset |
-| `APP_DISPOSABLE_EMAIL_DOMAINS_EXCLUDE` | Domains never treated as disposable, with their subdomains unless one is listed. | unset |
+| Variable                            | Description                                                                 | Default |
+| ----------------------------------- | --------------------------------------------------------------------------- | ------- |
+| `APP_DISPOSABLE_EMAIL_DOMAINS`      | Domains to treat as disposable, with their subdomains. For a few: Lambda limits a function's environment variables to 4 KB. | unset |
+| `APP_DISPOSABLE_EMAIL_DOMAINS_PATH` | Path to a file of domains to treat as disposable, one per line; `#` starts a comment. | unset |
 
 Entries are domains such as `example.com`, without `@` or wildcards. A bad
-entry, or a file that can't be read, stops the function from starting.
+entry, or a file that can't be read, stops the function from starting. The
+lists only add domains; exceptions belong in the policy.
 
 ## Packaging
 
