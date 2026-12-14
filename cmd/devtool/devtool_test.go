@@ -116,6 +116,52 @@ func TestEval_FailsOnPolicyErrors(t *testing.T) {
 	}
 }
 
+// eval fills emailDomain from the built-in list, extended by the flags that
+// mirror the settings.
+func TestEval_EmailDomain(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "domains.txt")
+	if err := os.WriteFile(path, []byte("# disposable domains\npartner.test\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	var out bytes.Buffer
+	err := evalCmd(context.Background(), []string{
+		"-presignup-policy", examples + "policies/presignup/allow.rego", "-show-input",
+		"-disposable-email-domains", "mailinator.test",
+		"-disposable-email-domains-path", path,
+		"-disposable-email-domains-exclude", "gmail.test",
+		"-events", examples + "events/presignup.json",
+	}, &out)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	want := map[string]string{
+		"emma@example.com":        `{"disposable":false,"domain":"example.com"}`,
+		"mallory@mailinator.test": `{"disposable":true,"domain":"mailinator.test","match":"mailinator.test","source":"custom"}`,
+		"noah@partner.test":       `{"disposable":true,"domain":"partner.test","match":"partner.test","source":"custom"}`,
+		"olivia@gmail.test":       `{"disposable":false,"domain":"gmail.test","match":"gmail.test","source":"exclude"}`,
+		"e2e+1@example.com":       `{"disposable":false,"domain":"example.com"}`,
+	}
+	results := decode[evalResult](t, &out)
+	if len(results) != len(want) {
+		t.Fatalf("%d results for %d events", len(results), len(want))
+	}
+	for _, r := range results {
+		in, _ := r.Input.(map[string]any)
+		attrs, _ := in["userAttributes"].(map[string]any)
+		email, _ := attrs["email"].(string)
+		got, _ := json.Marshal(in["emailDomain"])
+		if string(got) != want[email] {
+			t.Errorf("%s: emailDomain = %s, want %s", email, got, want[email])
+		}
+	}
+
+	if _, err := outcomes(t, "-presignup-policy", examples+"policies/presignup/allow.rego", "-disposable-email-domains", "*.example.org", "-events", examples+"events/presignup.json"); err == nil ||
+		!strings.Contains(err.Error(), "has a wildcard") {
+		t.Errorf("err = %v, want the bad entry", err)
+	}
+}
+
 func TestRun(t *testing.T) {
 	t.Setenv("APP_LOG_LEVEL", "error")
 	t.Setenv("APP_PRESIGNUP_ENABLED", "true")

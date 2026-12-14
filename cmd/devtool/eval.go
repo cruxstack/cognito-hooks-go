@@ -11,6 +11,9 @@ import (
 	"slices"
 	"strings"
 
+	"github.com/cruxstack/cognito-hooks-go/internal/app"
+	"github.com/cruxstack/cognito-hooks-go/internal/config"
+	"github.com/cruxstack/cognito-hooks-go/internal/disposable"
 	"github.com/cruxstack/cognito-hooks-go/internal/policy"
 	"github.com/cruxstack/cognito-hooks-go/internal/postconfirmation"
 	"github.com/cruxstack/cognito-hooks-go/internal/preauthentication"
@@ -33,6 +36,7 @@ type evalOptions struct {
 	presignup         *policy.Engine
 	postconfirmation  *policy.Engine
 	preauthentication *policy.Engine
+	domains           *disposable.List
 	verification      *verify.Result
 	verifyTriggers    []string
 }
@@ -45,6 +49,9 @@ func evalCmd(ctx context.Context, args []string, out io.Writer) error {
 	preAuthenticationPolicy := fs.String("preauthentication-policy", "", "PreAuthentication policy (optional); outcomes assume password rotation is enabled")
 	verdict := fs.String("verdict", "", "give PreSignUp policies an email verification result with this verdict: Valid, Risky, or Invalid")
 	verifyTriggers := fs.String("verify-triggers", presignup.TriggerSignUp, "comma-separated trigger sources -verdict applies to, as in APP_EMAIL_VERIFICATION_FOR_TRIGGER_SOURCES")
+	disposableDomains := fs.String("disposable-email-domains", "", "comma-separated domains to add to the built-in disposable email domains, as in APP_DISPOSABLE_EMAIL_DOMAINS")
+	disposableDomainsPath := fs.String("disposable-email-domains-path", "", "file of domains to add to the built-in disposable email domains, as in APP_DISPOSABLE_EMAIL_DOMAINS_PATH")
+	disposableDomainsExclude := fs.String("disposable-email-domains-exclude", "", "comma-separated domains never treated as disposable, as in APP_DISPOSABLE_EMAIL_DOMAINS_EXCLUDE")
 	showInput := fs.Bool("show-input", false, "print the policy input for each event")
 	if err := fs.Parse(args); err != nil {
 		return err
@@ -66,6 +73,13 @@ func evalCmd(ctx context.Context, args []string, out io.Writer) error {
 		if o.presignup, err = policy.Load(ctx, *preSignUpPolicy, presignup.PolicyQuery); err != nil {
 			return err
 		}
+		if o.domains, err = app.DisposableDomains(ctx, config.DisposableEmailDomains{
+			Domains: splitList(*disposableDomains),
+			Path:    *disposableDomainsPath,
+			Exclude: splitList(*disposableDomainsExclude),
+		}); err != nil {
+			return fmt.Errorf("disposable email domains: %w", err)
+		}
 	}
 	if *postConfirmationPolicy != "" {
 		if o.postconfirmation, err = policy.Load(ctx, *postConfirmationPolicy, postconfirmation.PolicyQuery); err != nil {
@@ -81,9 +95,7 @@ func evalCmd(ctx context.Context, args []string, out io.Writer) error {
 		if o.verification, err = syntheticVerification(*verdict); err != nil {
 			return err
 		}
-		for t := range strings.SplitSeq(*verifyTriggers, ",") {
-			o.verifyTriggers = append(o.verifyTriggers, strings.TrimSpace(t))
-		}
+		o.verifyTriggers = splitList(*verifyTriggers)
 	}
 
 	enc := newEncoder(out)
@@ -131,7 +143,8 @@ func evalEvent(ctx context.Context, raw json.RawMessage, res *evalResult, o eval
 		if e.Request.UserAttributes["email"] != "" && slices.Contains(o.verifyTriggers, e.TriggerSource) {
 			v = o.verification
 		}
-		in := presignup.NewPolicyInput(&e, nil, v)
+		email := strings.TrimSpace(e.Request.UserAttributes["email"])
+		in := presignup.NewPolicyInput(&e, presignup.EmailDomain(o.domains, email), v)
 		res.Input = in
 
 		d, err := presignup.Decide(ctx, o.presignup, in)
@@ -246,6 +259,18 @@ func preAuthenticationOutcome(e *preauthentication.Event, d *preauthentication.D
 		return preauthentication.ActionReplacePassword + " unless AdminGetUser finds a federated or unconfirmed user"
 	}
 	return preauthentication.ActionReplacePassword
+}
+
+// splitList splits a comma-separated flag into trimmed items, as config does
+// a list in an environment variable.
+func splitList(s string) []string {
+	var out []string
+	for item := range strings.SplitSeq(s, ",") {
+		if item = strings.TrimSpace(item); item != "" {
+			out = append(out, item)
+		}
+	}
+	return out
 }
 
 // syntheticVerification returns a SendGrid-like result with the verdict.
