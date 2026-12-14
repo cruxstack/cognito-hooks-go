@@ -11,13 +11,18 @@ LDFLAGS := -s -w -X main.version=$(VERSION)
 GOLANGCI_LINT := go run github.com/golangci/golangci-lint/v2/cmd/golangci-lint@v2.15.0
 GOVULNCHECK   := go run golang.org/x/vuln/cmd/govulncheck@v1.9.0
 
+# the built-in disposable email domain list, vendored by update-disposable-domains
+DISPOSABLE_DOMAINS_REPO := https://github.com/disposable-email-domains/disposable-email-domains
+DISPOSABLE_DOMAINS_FILE := disposable_email_blocklist.conf
+DISPOSABLE_DOMAINS_LIST := internal/disposable/$(DISPOSABLE_DOMAINS_FILE)
+
 # the race detector on macos needs this linker flag with some xcode versions
 TEST_ENV   := $(if $(filter Darwin,$(shell uname -s)),CGO_LDFLAGS=-w,)
 TEST_FLAGS := -race -count=1
 
 .PHONY: help
 help: ## show this help
-	@awk 'BEGIN {FS = ":.*## "} /^[a-zA-Z0-9_-]+:.*## / {printf "  \033[36m%-14s\033[0m %s\n", $$1, $$2}' $(MAKEFILE_LIST)
+	@awk 'BEGIN {FS = ":.*## "} /^[a-zA-Z0-9_-]+:.*## / {printf "  \033[36m%-26s\033[0m %s\n", $$1, $$2}' $(MAKEFILE_LIST)
 
 ##@ build
 
@@ -81,6 +86,26 @@ tidy: ## tidy go.mod and go.sum
 
 .PHONY: check
 check: lint test vuln ## run lint, tests, and the vulnerability check, as CI does
+
+##@ dependencies
+
+# the header names the last upstream commit that changed the list, so the
+# file only changes when the list does
+.PHONY: update-disposable-domains
+update-disposable-domains: ## vendor the latest disposable email domain list
+	@set -euo pipefail; tmp=$$(mktemp -d); trap 'rm -rf "$$tmp"' EXIT; \
+	git clone -q --filter=blob:none --no-checkout $(DISPOSABLE_DOMAINS_REPO).git "$$tmp/repo"; \
+	commit=$$(git -C "$$tmp/repo" log -1 --format=%H -- $(DISPOSABLE_DOMAINS_FILE)); \
+	test -n "$$commit"; \
+	date=$$(git -C "$$tmp/repo" log -1 --format=%cs "$$commit"); \
+	{ \
+		echo "# Disposable email domains from $(DISPOSABLE_DOMAINS_REPO)"; \
+		echo "# commit $$commit ($$date), CC0 1.0: https://creativecommons.org/publicdomain/zero/1.0/"; \
+		echo "# Updated by \"make update-disposable-domains\"; don't edit."; \
+		git -C "$$tmp/repo" show "$$commit:$(DISPOSABLE_DOMAINS_FILE)"; \
+	} > "$$tmp/list"; \
+	mv "$$tmp/list" $(DISPOSABLE_DOMAINS_LIST); \
+	echo "$(DISPOSABLE_DOMAINS_LIST): $$(grep -vc '^#' $(DISPOSABLE_DOMAINS_LIST)) domains, commit $$commit ($$date)"
 
 ##@ local runs
 
