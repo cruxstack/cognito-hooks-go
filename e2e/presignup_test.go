@@ -178,6 +178,25 @@ func TestPreSignUp_DisposableEmailDomains(t *testing.T) {
 	}
 }
 
+// disposable.rego denies self sign-up at a disposable domain, with a reason
+// for the user.
+func TestPreSignUp_DisposableDomainIsDenied(t *testing.T) {
+	e := preSignUpEnv(t, policies+"presignup/disposable.rego", map[string]string{
+		"APP_DISPOSABLE_EMAIL_DOMAINS":         "temp.example.org",
+		"APP_DISPOSABLE_EMAIL_DOMAINS_EXCLUDE": "yopmail.com",
+	})
+
+	for _, email := range []string{"liam@mailinator.com", "liam@Mail.Mailinator.com", "liam@temp.example.org"} {
+		if _, err := e.handle(preSignUpEvent("PreSignUp_SignUp", "web", email)); err == nil ||
+			err.Error() != "Disposable email addresses can't be used to sign up." {
+			t.Errorf("%s: err = %v, want the policy's reason", email, err)
+		}
+	}
+	e.mustHandle(preSignUpEvent("PreSignUp_SignUp", "web", "emma@example.com"))
+	e.mustHandle(preSignUpEvent("PreSignUp_SignUp", "web", "liam@yopmail.com"))
+	e.mustHandle(preSignUpEvent("PreSignUp_AdminCreateUser", "CLIENT_ID_NOT_APPLICABLE", "liam@mailinator.com"))
+}
+
 // A bad entry or a list that can't be read stops the function at startup.
 func TestPreSignUp_InvalidDisposableEmailDomainsFailAtStartup(t *testing.T) {
 	load := func(vars map[string]string) (*config.Config, error) {

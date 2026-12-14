@@ -16,6 +16,7 @@ import (
 	cip "github.com/aws/aws-sdk-go-v2/service/cognitoidentityprovider"
 	"github.com/open-policy-agent/opa/v1/tester"
 
+	"github.com/cruxstack/cognito-hooks-go/internal/disposable"
 	"github.com/cruxstack/cognito-hooks-go/internal/policy"
 	"github.com/cruxstack/cognito-hooks-go/internal/postconfirmation"
 	"github.com/cruxstack/cognito-hooks-go/internal/preauthentication"
@@ -43,6 +44,17 @@ func load(t *testing.T, path, query string) *policy.Engine {
 		t.Fatal(err)
 	}
 	return p
+}
+
+// builtinDomains returns the built-in disposable email domains, which the
+// function always has.
+func builtinDomains(t *testing.T) *disposable.List {
+	t.Helper()
+	l, err := disposable.New(context.Background(), disposable.Config{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	return l
 }
 
 // staticVerifier returns the same result for every address.
@@ -81,19 +93,26 @@ func preSignUpOutcome(t *testing.T, h *presignup.Hook, e presignup.Event) string
 
 var preSignUpTests = map[string][]string{
 	// events: emma@example.com sign-up, mallory@mailinator.test sign-up,
-	// admin-created user, federated user, test client sign-up
-	"allow.rego":        {"allow", "allow", "allow", "allow", "allow"},
-	"domains.rego":      {"allow", "deny", "allow", "allow", "allow"},
-	"auto-confirm.rego": {"allow", "allow", "allow", "allow", "allow:autoConfirmUser"},
+	// admin-created user, federated user, test client sign-up, and
+	// liam@mailinator.com (a disposable domain) sign-up
+	"allow.rego":        {"allow", "allow", "allow", "allow", "allow", "allow"},
+	"domains.rego":      {"allow", "deny", "allow", "allow", "allow", "deny"},
+	"auto-confirm.rego": {"allow", "allow", "allow", "allow", "allow:autoConfirmUser", "allow"},
 	// without verification results, every sign-up is allowed
-	"verification.rego": {"allow", "allow", "allow", "allow", "allow"},
+	"verification.rego": {"allow", "allow", "allow", "allow", "allow", "allow"},
+	// mailinator.test isn't in the built-in list
+	"disposable.rego": {"allow", "allow", "allow", "allow", "allow", "deny"},
 }
 
 func TestPreSignUpPolicies(t *testing.T) {
 	events := readEvents[presignup.Event](t, "events/presignup.json")
+	domains := builtinDomains(t)
 	for name, want := range preSignUpTests {
 		t.Run(name, func(t *testing.T) {
-			h, err := presignup.New(presignup.Config{Policy: load(t, filepath.Join("policies/presignup", name), presignup.PolicyQuery)})
+			h, err := presignup.New(presignup.Config{
+				Policy:  load(t, filepath.Join("policies/presignup", name), presignup.PolicyQuery),
+				Domains: domains,
+			})
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -112,29 +131,31 @@ func TestPreSignUpPolicies(t *testing.T) {
 func TestVerificationPolicy(t *testing.T) {
 	events := readEvents[presignup.Event](t, "events/presignup.json")
 	pol := load(t, "policies/presignup/verification.rego", presignup.PolicyQuery)
+	domains := builtinDomains(t)
 
 	tests := map[string]struct {
 		result *verify.Result
 		want   []string
 	}{
-		// verification runs only for PreSignUp_SignUp (events 0, 1, and 4)
+		// verification runs only for PreSignUp_SignUp (events 0, 1, 4, and 5)
 		"undeliverable": {
 			result: &verify.Result{Provider: verify.ProviderSendGrid, Valid: false, Verdict: verify.VerdictInvalid},
-			want:   []string{"deny", "deny", "allow", "allow", "deny"},
+			want:   []string{"deny", "deny", "allow", "allow", "deny", "deny"},
 		},
 		"disposable": {
 			result: &verify.Result{Provider: verify.ProviderSendGrid, Valid: true, Verdict: verify.VerdictRisky, Disposable: true},
-			want:   []string{"deny", "deny", "allow", "allow", "deny"},
+			want:   []string{"deny", "deny", "allow", "allow", "deny", "deny"},
 		},
 		"valid": {
 			result: &verify.Result{Provider: verify.ProviderSendGrid, Valid: true, Verdict: verify.VerdictValid},
-			want:   []string{"allow", "allow", "allow", "allow", "allow"},
+			want:   []string{"allow", "allow", "allow", "allow", "allow", "allow"},
 		},
 	}
 	for name, tt := range tests {
 		t.Run(name, func(t *testing.T) {
 			h, err := presignup.New(presignup.Config{
 				Policy:         pol,
+				Domains:        domains,
 				Verifier:       staticVerifier{tt.result},
 				VerifyTriggers: []string{presignup.TriggerSignUp},
 			})

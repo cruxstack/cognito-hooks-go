@@ -151,7 +151,8 @@ denials, use CloudWatch Logs metric filters on the function's log group for
 The hook looks up the domain of the user's address in a list of disposable
 email domains, for every trigger, and gives the policy the result as
 `emailDomain`. The lookup is offline and always on, and only reports: the
-policy decides what to do with it.
+policy decides what to do with it, as
+[`disposable.rego`](../examples/policies/presignup/disposable.rego) does.
 
 - **Matching.** The domain is lowercased, a trailing dot removed, and an
   international name converted to its `xn--` form. It matches an entry
@@ -213,5 +214,6 @@ when SendGrid is unavailable.
 | [`domains.rego`](../examples/policies/presignup/domains.rego)                  | Limiting self sign-up to some email domains.                  |
 | [`auto-confirm.rego`](../examples/policies/presignup/auto-confirm.rego)        | Auto-confirming a test app client's sign-ups, and the risks.  |
 | [`verification.rego`](../examples/policies/presignup/verification.rego)        | Denying undeliverable and disposable addresses.               |
+| [`disposable.rego`](../examples/policies/presignup/disposable.rego)            | Denying self sign-up at disposable email domains, offline.    |
 
 See [policies](policies.md) for writing and testing policies.
