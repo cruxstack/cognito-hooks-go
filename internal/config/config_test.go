@@ -52,6 +52,8 @@ func TestLoad_Everything(t *testing.T) {
 		"APP_EMAIL_VERIFICATION_ENABLED":                  "true",
 		"APP_EMAIL_VERIFICATION_FOR_TRIGGER_SOURCES":      "PreSignUp_SignUp, PreSignUp_AdminCreateUser,",
 		"APP_EMAIL_VERIFICATION_ALLOWLIST":                "Example.com, internal.test",
+		"APP_DISPOSABLE_EMAIL_DOMAINS":                    "temp.example.org, Mail.Example.net,",
+		"APP_DISPOSABLE_EMAIL_DOMAINS_PATH":               " disposable-email-domains.txt ",
 		"APP_SENDGRID_API_HOST":                           "https://api.eu.sendgrid.com",
 		"APP_SENDGRID_EMAIL_VERIFICATION_API_KEY":         "SG.key",
 	})
@@ -76,6 +78,10 @@ func TestLoad_Everything(t *testing.T) {
 			Triggers:  []string{"PreSignUp_SignUp", "PreSignUp_AdminCreateUser"},
 			Allowlist: []string{"example.com", "internal.test"},
 		},
+		DisposableEmailDomains: DisposableEmailDomains{
+			Domains: []string{"temp.example.org", "Mail.Example.net"},
+			Path:    "disposable-email-domains.txt",
+		},
 		SendGrid: SendGrid{APIHost: "https://api.eu.sendgrid.com", VerificationAPIKey: "SG.key"},
 	}
 	got, wantCutoff := cfg.PreAuthentication.PasswordRotation.RotateBefore, want.PreAuthentication.PasswordRotation.RotateBefore
@@ -98,13 +104,14 @@ func TestLoad_PostConfirmationPolicyIsOptional(t *testing.T) {
 	}
 }
 
-// Verification only applies to PreSignUp, so its settings don't matter to a
-// function that only runs PostConfirmation.
-func TestLoad_VerificationIsIgnoredWithoutPreSignUp(t *testing.T) {
+// Verification and the disposable email domains only apply to PreSignUp, so
+// their settings don't matter to a function that only runs PostConfirmation.
+func TestLoad_PreSignUpSettingsAreIgnoredWithoutPreSignUp(t *testing.T) {
 	_, err := load(map[string]string{
 		"APP_POSTCONFIRMATION_ENABLED":               "true",
 		"APP_EMAIL_VERIFICATION_ENABLED":             "true",
 		"APP_EMAIL_VERIFICATION_FOR_TRIGGER_SOURCES": "SignUp",
+		"APP_DISPOSABLE_EMAIL_DOMAINS":               "*.example.org",
 	})
 	if err != nil {
 		t.Errorf("Load() = %v", err)
@@ -182,6 +189,19 @@ func TestLoad_Errors(t *testing.T) {
 			want: []string{
 				"APP_SENDGRID_EMAIL_VERIFICATION_API_KEY is required",
 				`APP_EMAIL_VERIFICATION_FOR_TRIGGER_SOURCES: unknown trigger source "SignUp"`,
+			},
+		},
+		"invalid disposable email domains": {
+			vars: map[string]string{
+				"APP_PRESIGNUP_ENABLED":        "true",
+				"APP_PRESIGNUP_POLICY_PATH":    "policy.rego",
+				"APP_DISPOSABLE_EMAIL_DOMAINS": "temp.example.org, user@example.org, *.example.net, com, exa mple.com",
+			},
+			want: []string{
+				`APP_DISPOSABLE_EMAIL_DOMAINS: "user@example.org" is an address`,
+				`APP_DISPOSABLE_EMAIL_DOMAINS: "*.example.net" has a wildcard`,
+				`APP_DISPOSABLE_EMAIL_DOMAINS: "com" is a top-level domain`,
+				`APP_DISPOSABLE_EMAIL_DOMAINS: "exa mple.com" is not a domain`,
 			},
 		},
 		"removed variables": {

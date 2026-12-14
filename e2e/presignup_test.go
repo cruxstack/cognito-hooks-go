@@ -148,10 +148,89 @@ func TestPreSignUp_InvalidPolicyFailsAtStartup(t *testing.T) {
 	}
 }
 
+// The built-in list and the domains in the environment and in a file reach
+// the policy as input.emailDomain.
+func TestPreSignUp_DisposableEmailDomains(t *testing.T) {
+	echo := "package cognito_hook_presignup\n\n" +
+		`result := {"actions": [{"action": "signup.deny", "reason": json.marshal(object.get(input, "emailDomain", null))}]}`
+	e := preSignUpEnv(t, writePolicy(t, echo), map[string]string{
+		"APP_DISPOSABLE_EMAIL_DOMAINS":      "env.example.org, team.mailinator.com",
+		"APP_DISPOSABLE_EMAIL_DOMAINS_PATH": writeFile(t, "domains.txt", "# disposable domains\n\nfile.example.org\n"),
+	})
+
+	for email, want := range map[string]string{
+		"emma@mailinator.com":        `{"disposable":true,"domain":"mailinator.com","match":"mailinator.com","source":"builtin"}`,
+		"emma@mail.mailinator.com":   `{"disposable":true,"domain":"mail.mailinator.com","match":"mailinator.com","source":"builtin"}`,
+		"emma@a.env.example.org":     `{"disposable":true,"domain":"a.env.example.org","match":"env.example.org","source":"custom"}`,
+		"emma@File.Example.org":      `{"disposable":true,"domain":"file.example.org","match":"file.example.org","source":"custom"}`,
+		"emma@a.team.mailinator.com": `{"disposable":true,"domain":"a.team.mailinator.com","match":"team.mailinator.com","source":"custom"}`,
+		"emma@example.com":           `{"disposable":false,"domain":"example.com"}`,
+		"not an address":             "null",
+	} {
+		if _, err := e.handle(preSignUpEvent("PreSignUp_SignUp", "web", email)); err == nil || err.Error() != want {
+			t.Errorf("%s: emailDomain = %v, want %s", email, err, want)
+		}
+	}
+	if _, err := e.handle(preSignUpEvent("PreSignUp_ExternalProvider", "web", "emma@mailinator.com")); err == nil || !strings.Contains(err.Error(), `"disposable":true`) {
+		t.Errorf("federated sign-up: emailDomain = %v, want it for every trigger", err)
+	}
+}
+
+// disposable.rego denies self sign-up at a disposable domain, with a reason
+// for the user.
+func TestPreSignUp_DisposableDomainIsDenied(t *testing.T) {
+	e := preSignUpEnv(t, policies+"presignup/disposable.rego", map[string]string{
+		"APP_DISPOSABLE_EMAIL_DOMAINS": "temp.example.org",
+	})
+
+	for _, email := range []string{"liam@mailinator.com", "liam@Mail.Mailinator.com", "liam@temp.example.org"} {
+		if _, err := e.handle(preSignUpEvent("PreSignUp_SignUp", "web", email)); err == nil ||
+			err.Error() != "Disposable email addresses can't be used to sign up." {
+			t.Errorf("%s: err = %v, want the policy's reason", email, err)
+		}
+	}
+	e.mustHandle(preSignUpEvent("PreSignUp_SignUp", "web", "emma@example.com"))
+	e.mustHandle(preSignUpEvent("PreSignUp_AdminCreateUser", "CLIENT_ID_NOT_APPLICABLE", "liam@mailinator.com"))
+}
+
+// A bad entry or a list that can't be read stops the function at startup.
+func TestPreSignUp_InvalidDisposableEmailDomainsFailAtStartup(t *testing.T) {
+	load := func(vars map[string]string) (*config.Config, error) {
+		vars["APP_PRESIGNUP_ENABLED"] = "true"
+		vars["APP_PRESIGNUP_POLICY_PATH"] = policies + "presignup/allow.rego"
+		return config.Load(func(k string) (string, bool) { v, ok := vars[k]; return v, ok })
+	}
+
+	_, err := load(map[string]string{"APP_DISPOSABLE_EMAIL_DOMAINS": "*.example.org, user@example.org"})
+	if err == nil || !strings.Contains(err.Error(), `"*.example.org" has a wildcard`) || !strings.Contains(err.Error(), `"user@example.org" is an address`) {
+		t.Errorf("config.Load() = %v, want every bad entry", err)
+	}
+
+	for name, tt := range map[string]struct{ path, want string }{
+		"missing file": {filepath.Join(t.TempDir(), "missing.txt"), "no such file"},
+		"bad line":     {writeFile(t, "domains.txt", "ok.example.org\nuser@example.org\n"), `domains.txt:2: "user@example.org" is an address`},
+	} {
+		t.Run(name, func(t *testing.T) {
+			cfg, err := load(map[string]string{"APP_DISPOSABLE_EMAIL_DOMAINS_PATH": tt.path})
+			if err != nil {
+				t.Fatal(err)
+			}
+			if _, err := app.New(context.Background(), cfg, aws.Config{}); err == nil || !strings.Contains(err.Error(), tt.want) {
+				t.Errorf("app.New() = %v, want an error that mentions %q", err, tt.want)
+			}
+		})
+	}
+}
+
 func writePolicy(t *testing.T, src string) string {
 	t.Helper()
-	path := filepath.Join(t.TempDir(), "policy.rego")
-	if err := os.WriteFile(path, []byte(src), 0o600); err != nil {
+	return writeFile(t, "policy.rego", src)
+}
+
+func writeFile(t *testing.T, name, content string) string {
+	t.Helper()
+	path := filepath.Join(t.TempDir(), name)
+	if err := os.WriteFile(path, []byte(content), 0o600); err != nil {
 		t.Fatal(err)
 	}
 	return path
