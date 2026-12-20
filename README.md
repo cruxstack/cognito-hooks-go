@@ -1,52 +1,34 @@
-# Cognito Hooks
+# cognito-hooks-go
 
 An AWS Lambda function for
-[Amazon Cognito user pool triggers](https://docs.aws.amazon.com/cognito/latest/developerguide/cognito-user-pools-working-with-lambda-triggers.html).
-[Rego](https://www.openpolicyagent.org/docs/policy-language) policies you
-write make each hook's decisions, so you can change who may sign up without
-changing code.
-
-The easiest way to deploy it is the
-[terraform-aws-cognito-hooks](https://github.com/cruxstack/terraform-aws-cognito-hooks)
-module.
-
-## Hooks
-
-| Hook                                       | What it does                                                                                       |
-| ------------------------------------------ | -------------------------------------------------------------------------------------------------- |
-| [PreSignUp](docs/presignup.md)             | Allows or denies each sign-up and sets Cognito's auto-confirm and auto-verify flags. Can check the address with SendGrid first. |
-| [PostConfirmation](docs/postconfirmation.md) | Replaces the password of each user who confirms their sign-up or resets their password with a random one, for passwordless-only user pools. |
-| [PreAuthentication](docs/preauthentication.md) | Runs at each sign-in and carries out the features you enable. Opt-in password rotation replaces a password the hooks haven't replaced since a cutoff time with a random one, so passwords exposed before then stop working. |
-
-One binary serves every hook; each function enables the hooks it handles.
+[Amazon Cognito user pool triggers](https://docs.aws.amazon.com/cognito/latest/developerguide/cognito-user-pools-working-with-lambda-triggers.html)
+that makes each decision with a
+[Rego](https://www.openpolicyagent.org/docs/policy-language) policy you write.
 
 ## Features
 
-- **Policy-driven actions.** Allow, deny, or auto-confirm by email domain,
-  app client, trigger, user attribute, or client metadata. Policies return
-  named actions (`signup.allow`, `password.skip`, ...), so hooks can gain
-  actions without breaking existing policies.
-- **Disposable email detection.** PreSignUp policies are told whether an
-  address is at a disposable email service, from a built-in list of about
-  11,000 domains that you can extend. It's offline and always on.
-- **Email verification** with the SendGrid Email Address Validation API:
-  deny undeliverable and disposable addresses, with an allowlist of trusted
-  domains.
-- **Passwordless enforcement.** Replace passwords with random ones on
-  confirmation and after password resets, so only passwordless factors can
-  sign in, and optionally replace existing users' passwords at their next
-  sign-in after a cutoff, one user at a time.
-- **Safe by default.** Configuration and policies are checked at startup, a
-  broken PreSignUp policy rejects sign-ups instead of letting them through,
-  PreAuthentication's password rotation is off until enabled and rejects a
-  sign-in rather than let an old password be checked, and logs mask email
-  addresses.
+- Change who may sign up by editing a policy, not code
+- Allow, deny or auto-confirm sign-ups by email domain, client or attribute
+- Flag disposable addresses from a built-in list of about 11,000 domains
+- Optionally reject undeliverable addresses with SendGrid validation
+- Run passwordless-only user pools by replacing passwords with random ones
+- Rotate passwords set before a cutoff so exposed passwords stop working
+- Fails closed: a broken sign-up policy rejects sign-ups
+- Logs mask email addresses
 
 ## How it works
 
-Cognito calls the function with a trigger event. The function routes it to
-the hook for its trigger source, the hook evaluates your policy, and carries
-out the actions it returns:
+One binary serves every hook. Cognito calls the function with a trigger
+event, the function routes it to the hook for its trigger source, the hook
+evaluates your policy and carries out the actions it returns.
+
+| Hook                                           | What it does                                                                                           |
+| ---------------------------------------------- | ------------------------------------------------------------------------------------------------------ |
+| [PreSignUp](docs/presignup.md)                 | Allows or denies each sign-up and sets Cognito's auto-confirm and auto-verify flags.                   |
+| [PostConfirmation](docs/postconfirmation.md)   | Replaces the password of a user who confirms their sign-up or resets their password with a random one. |
+| [PreAuthentication](docs/preauthentication.md) | At sign-in, replaces a password the hooks haven't replaced since a cutoff. Off until enabled.          |
+
+A PreSignUp policy that only allows `example.com` addresses:
 
 ```rego
 package cognito_hook_presignup
@@ -59,7 +41,7 @@ actions contains "signup.allow"
 
 # a denial wins over the allow
 actions contains {"action": "signup.deny", "reason": "Sign-up is limited to example.com addresses."} if {
-	not endswith(input.userAttributes.email, "@example.com")
+    not endswith(input.userAttributes.email, "@example.com")
 }
 ```
 
@@ -67,14 +49,18 @@ A denial's reason is shown to the user. See [policies](docs/policies.md) for
 writing and testing policies, and [`examples/policies`](examples/policies)
 for tested examples.
 
-## Deploying
+## Usage
 
 ### With Terraform
 
+The
+[terraform-aws-cognito-hooks](https://github.com/cruxstack/terraform-aws-cognito-hooks)
+module builds and deploys the function. It needs Docker on the machine that
+runs Terraform.
+
 ```hcl
 module "cognito_hooks" {
-  source  = "cruxstack/cognito-hooks/aws"
-  version = "~> 2.0" # module v2 runs v1 of this function
+  source = "github.com/cruxstack/terraform-aws-cognito-hooks?ref=v2.x.x"
 
   presignup_hook_enabled        = true
   presignup_hook_policy_content = file("${path.module}/presignup.rego")
@@ -84,18 +70,18 @@ module "cognito_hooks" {
 ### By hand
 
 1. Download `bootstrap_linux_arm64.zip` (or `amd64`) from the
-   [latest release](https://github.com/cruxstack/cognito-hooks-go/releases/latest),
-   or build it with `make build`.
+   [latest release](https://github.com/cruxstack/cognito-hooks-go/releases/latest).
 2. Add your policy to the zip: `zip bootstrap_linux_arm64.zip presignup.rego`.
-   (`make package PRESIGNUP_POLICY=presignup.rego` builds and zips in one
-   step.)
+   Or build and zip from source in one step with
+   `make package PRESIGNUP_POLICY=presignup.rego`, which writes
+   `dist/lambda.zip`.
 3. Create a Lambda function with the `provided.al2023` runtime, the matching
-   architecture, handler `bootstrap`, and a 5 second timeout. For
-   PostConfirmation and PreAuthentication's password rotation, give its role
-   the [IAM permissions](docs/configuration.md#iam-permissions), and for
-   password rotation create its DynamoDB
+   architecture, handler `bootstrap`, and a 5 second timeout. PostConfirmation
+   and password rotation need
+   [IAM permissions](docs/configuration.md#iam-permissions), and password
+   rotation needs a DynamoDB
    [rotation table](docs/preauthentication.md#rotation-records).
-4. Set the [environment variables](docs/configuration.md):
+4. Set the environment variables:
 
    ```sh
    APP_PRESIGNUP_ENABLED=true
@@ -106,7 +92,57 @@ module "cognito_hooks" {
    the user pool's `PreSignUp` (or `PostConfirmation`, or
    `PreAuthentication`) trigger.
 
-## Local development
+## Configuration
+
+Environment variables, checked at startup. Booleans are `true` or `false`;
+lists are comma-separated. At least one hook must be enabled. See
+[configuration](docs/configuration.md) for details, packaging and IAM.
+
+| Variable                                          | Description                                                                                 | Default                    |
+| ------------------------------------------------- | ------------------------------------------------------------------------------------------- | -------------------------- |
+| `APP_PRESIGNUP_ENABLED`                           | Handle `PreSignUp_*` events.                                                                | `false`                    |
+| `APP_PRESIGNUP_POLICY_PATH`                       | Path to the PreSignUp policy.                                                               | required when enabled      |
+| `APP_POSTCONFIRMATION_ENABLED`                    | Handle `PostConfirmation_*` events.                                                         | `false`                    |
+| `APP_POSTCONFIRMATION_POLICY_PATH`                | Path to the PostConfirmation policy. Without one, every native user's password is replaced. | unset                      |
+| `APP_POSTCONFIRMATION_ROTATION_TABLE`             | DynamoDB table to record each replacement in, for password rotation.                        | unset                      |
+| `APP_PREAUTHENTICATION_ENABLED`                   | Handle `PreAuthentication_*` events.                                                        | `false`                    |
+| `APP_PREAUTHENTICATION_POLICY_PATH`               | Path to the PreAuthentication policy.                                                       | unset                      |
+| `APP_PREAUTHENTICATION_PASSWORD_ROTATION_ENABLED` | Turn on password rotation.                                                                  | `false`                    |
+| `APP_PREAUTHENTICATION_ROTATE_BEFORE`             | Rotation cutoff, an RFC 3339 timestamp in the past.                                         | required with rotation     |
+| `APP_PREAUTHENTICATION_ROTATION_TABLE`            | DynamoDB table of rotation records, partition key `sub` (string).                           | required with rotation     |
+| `APP_DISPOSABLE_EMAIL_DOMAINS`                    | Extra domains to treat as disposable.                                                       | unset                      |
+| `APP_DISPOSABLE_EMAIL_DOMAINS_PATH`               | File of extra disposable domains, one per line.                                             | unset                      |
+| `APP_EMAIL_VERIFICATION_ENABLED`                  | Verify the address with SendGrid before the PreSignUp policy runs.                          | `false`                    |
+| `APP_EMAIL_VERIFICATION_FOR_TRIGGER_SOURCES`      | PreSignUp trigger sources to verify for.                                                    | `PreSignUp_SignUp`         |
+| `APP_EMAIL_VERIFICATION_ALLOWLIST`                | Domains treated as valid without calling SendGrid.                                          | unset                      |
+| `APP_SENDGRID_API_HOST`                           | SendGrid API host, an `https` URL.                                                          | `https://api.sendgrid.com` |
+| `APP_SENDGRID_EMAIL_VERIFICATION_API_KEY`         | API key with Email Address Validation access.                                               | required with verification |
+| `APP_LOG_LEVEL`                                   | `debug`, `info`, `warn` or `error`.                                                         | `info`                     |
+
+## Documentation
+
+| Document                                       | Covers                                                         |
+| ---------------------------------------------- | -------------------------------------------------------------- |
+| [PreSignUp](docs/presignup.md)                 | The PreSignUp hook, its policy and email verification.         |
+| [PostConfirmation](docs/postconfirmation.md)   | The PostConfirmation hook, its requirements and its policy.    |
+| [PreAuthentication](docs/preauthentication.md) | The PreAuthentication hook, its policy and password rotation.  |
+| [Policies](docs/policies.md)                   | Writing and testing policies.                                  |
+| [Configuration](docs/configuration.md)         | Environment variables, packaging, IAM and Lambda settings.     |
+| [Architecture](docs/architecture.md)           | Packages, the request flow, failure handling and adding hooks. |
+| [Upgrading to v1](docs/upgrading-to-v1.md)     | Breaking changes from v0.                                      |
+
+## Development
+
+You need Go (the version in `go.mod`) and `make`. Every test runs offline,
+and a [dev container](.devcontainer/devcontainer.json) is included.
+
+```sh
+make help           # list targets
+make check          # lint, test and vulnerability check, as CI runs them
+make test-e2e       # end-to-end tests through the real wiring
+make test-policies  # example policies and their Rego unit tests
+make build          # dist/bootstrap for arm64; GOARCH=amd64 for x86_64
+```
 
 Evaluate a policy against sample events, with no AWS access:
 
@@ -116,29 +152,22 @@ go run ./cmd/devtool eval \
   -events examples/events/presignup.json
 ```
 
-Run events through the whole function, with your `.env`. Passwords aren't
-changed unless you pass `-live`:
+Run the sample events through the whole function with the settings in
+`.env`. Passwords aren't changed unless you pass `-live` to
+`go run ./cmd/devtool run`:
 
 ```sh
 cp .env.example .env
 make run
 ```
 
-`make help` lists the other targets; [CONTRIBUTING](CONTRIBUTING.md) covers
-tests and conventions.
-
-## Documentation
-
-| Document                                       | Covers                                                      |
-| ---------------------------------------------- | ----------------------------------------------------------- |
-| [PreSignUp](docs/presignup.md)                 | The PreSignUp hook, its policy, and email verification.     |
-| [PostConfirmation](docs/postconfirmation.md)   | The PostConfirmation hook, its requirements, and its policy. |
-| [PreAuthentication](docs/preauthentication.md) | The PreAuthentication hook, its policy, and its password rotation: the cutoff, the rotation table, and what is unverified. |
-| [Policies](docs/policies.md)                   | Writing and testing policies.                               |
-| [Configuration](docs/configuration.md)         | Environment variables, packaging, IAM, Lambda settings.     |
-| [Architecture](docs/architecture.md)           | Packages, the request flow, failure handling, new hooks.    |
-| [Upgrading to v1](docs/upgrading-to-v1.md)     | Breaking changes from v0.                                   |
+Pull request titles follow
+[Conventional Commits](https://www.conventionalcommits.org/). Each merge to
+`main` is tagged and released, with `bootstrap_linux_arm64.zip`,
+`bootstrap_linux_amd64.zip` and `checksums.txt`. A breaking change to
+configuration or the policy contract also needs a change to the Terraform
+module and the upgrade guide.
 
 ## License
 
-[MIT](LICENSE)
+Apache-2.0. See [LICENSE](LICENSE).
