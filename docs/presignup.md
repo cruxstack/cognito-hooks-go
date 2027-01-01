@@ -171,7 +171,7 @@ policy decides what to do with it, as
   be read, stops the function from starting.
 - **The built-in list** is
   [disposable-email-domains](https://github.com/disposable-email-domains/disposable-email-domains)
-  (CC0, about 11,000 domains), embedded in the function. It doesn't update
+  (CC0, about 12,700 domains), embedded in the function. It doesn't update
   itself: a release carries the list it was built with, and the settings
   above add what it misses. Maintainers refresh it with `make
   update-disposable-domains`.

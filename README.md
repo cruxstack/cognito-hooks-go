@@ -9,7 +9,7 @@ that makes each decision with a
 
 - Change who may sign up by editing a policy, not code
 - Allow, deny or auto-confirm sign-ups by email domain, client or attribute
-- Flag disposable addresses from a built-in list of about 11,000 domains
+- Flag disposable addresses from a built-in list of about 12,700 domains
 - Optionally reject undeliverable addresses with SendGrid validation
 - Run passwordless-only user pools by replacing passwords with random ones
 - Rotate passwords set before a cutoff so exposed passwords stop working
